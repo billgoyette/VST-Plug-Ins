@@ -132,6 +132,29 @@ void ReductionMeter::paint (Graphics& g)
 }
 
 //==============================================================================
+void LearnStatusView::set (const String& text, float progress, bool listening)
+{
+    if (text == message && std::abs (progress - prog) < 0.002f && listening == active) return;
+    message = text; prog = progress; active = listening;
+    repaint();
+}
+
+void LearnStatusView::paint (Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (ConditionerLook::meterBg);
+    g.fillRoundedRectangle (r, 4.0f);
+    if (active)
+    {
+        g.setColour (ConditionerLook::accent.withAlpha (0.45f));
+        g.fillRoundedRectangle (r.withWidth (r.getWidth() * jlimit (0.0f, 1.0f, prog)), 4.0f);
+    }
+    g.setColour (ConditionerLook::cream);
+    g.setFont (FontOptions (11.5f));
+    g.drawFittedText (message, getLocalBounds().reduced (8, 0), Justification::centredLeft, 1, 0.85f);
+}
+
+//==============================================================================
 AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       boomMeter ("BOOM", p.dsp.boomCutDb), quackMeter ("QUACK", p.dsp.quackCutDb), compMeter ("COMP", p.dsp.compGrDb)
@@ -214,6 +237,35 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     voicingAttachment = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "voicing", voicingSlider);
     voicingSlider.setDoubleClickReturnValue (true, 1.0);
 
+    // ---- Auto Learn ------------------------------------------------------------
+    learnLabel.setText ("AUTO LEARN", dontSendNotification);
+    learnLabel.setFont (FontOptions (12.0f, Font::bold));
+    learnLabel.setColour (Label::textColourId, ConditionerLook::accent);
+    addAndMakeVisible (learnLabel);
+
+    learnTarget.addItem ("Band Mix", 1);
+    learnTarget.addItem ("Sparse / Solo", 2);
+    learnTarget.setSelectedId (proc.getLearnTarget() + 1, dontSendNotification);
+    learnTarget.setTooltip ("Target sound for Learn: Band Mix = leaner lows to sit with bass and drums; "
+                            "Sparse / Solo = fuller, for guitar-and-vocal or solo arrangements.");
+    learnTarget.onChange = [this] { proc.setLearnTarget (learnTarget.getSelectedId() - 1); };
+    addAndMakeVisible (learnTarget);
+
+    learnButton.setTooltip ("Press, then play the guitar track. After about 12 seconds of playing, Learn sets "
+                            "the notch, tamers, EQ, input level and compressor.");
+    learnButton.onClick = [this]
+    {
+        if (proc.getLearnStatus() == AcousticConditionerProcessor::LearnStatus::Listening) proc.cancelLearn();
+        else proc.startLearn();
+        updateLearnUi();
+    };
+    addAndMakeVisible (learnButton);
+
+    undoButton.setTooltip ("Put every setting back to how it was before the last Learn.");
+    undoButton.onClick = [this] { proc.undoLearn(); updateLearnUi(); };
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (learnStatus);
+
     satType.addItemList ({ "Tape", "Tube" }, 1);
     satType.setJustificationType (Justification::centred);
     addAndMakeVisible (satType);
@@ -241,7 +293,7 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     addAndMakeVisible (quackMeter);
     addAndMakeVisible (compMeter);
 
-    setSize (1010, 756);
+    setSize (1010, 780);
     startTimerHz (30);
 }
 
@@ -282,10 +334,10 @@ AcousticConditionerEditor::Knob& AcousticConditionerEditor::addKnob (const Strin
 void AcousticConditionerEditor::showSource (int index)
 {
     static const char* info[] = {
-        "No source correction. Use the controls below as a plain channel strip.",
-        "Under-saddle piezo: adds body, softens the quack and the top-end zing.",
-        "Magnetic soundhole pickup: trims boom and honk, restores string attack and sparkle.",
-        "Condenser ~12\" off the 12th fret: clears room rumble and low-mid mud, eases edge, adds air." };
+        "No correction: a plain channel strip.",
+        "Piezo: adds body, softens quack and zing.",
+        "Magnetic: trims boom and honk, adds attack and sparkle.",
+        "Condenser 12\" @ 12th: clears rumble and mud, eases edge, adds air." };
     for (int i = 0; i < 4; ++i)
         sourceButtons[(size_t) i].setToggleState (i == index, dontSendNotification);
     if (isPositiveAndBelow (index, 4))
@@ -301,6 +353,7 @@ void AcousticConditionerEditor::placeKnob (Knob& k, Rectangle<int> slot)
 
 void AcousticConditionerEditor::timerCallback()
 {
+    updateLearnUi();
     boomMeter.tick();
     quackMeter.tick();
     compMeter.tick();
@@ -309,6 +362,18 @@ void AcousticConditionerEditor::timerCallback()
     const int id = proc.getCurrentProgram() + 1;
     if (presetBox.getSelectedId() != id)
         presetBox.setSelectedId (id, dontSendNotification);
+}
+
+void AcousticConditionerEditor::updateLearnUi()
+{
+    const bool listening = proc.getLearnStatus() == AcousticConditionerProcessor::LearnStatus::Listening;
+    learnButton.setButtonText (listening ? "STOP" : "LEARN");
+    learnButton.setToggleState (listening, dontSendNotification);
+    undoButton.setEnabled (proc.canUndoLearn() && ! listening);
+    learnTarget.setEnabled (! listening);
+    learnStatus.set (proc.getLearnMessage(), proc.getLearnProgress(), listening);
+    const auto detail = proc.getLearnDetail();
+    learnStatus.setTooltip (detail.isNotEmpty() ? detail.trimEnd() : String ("Learn results appear here."));
 }
 
 void AcousticConditionerEditor::paint (Graphics& g)
@@ -380,24 +445,32 @@ void AcousticConditionerEditor::resized()
         return extra;
     };
 
-    // Source strip under the header
+    // Source panel + Auto Learn panel under the header
     {
-        Rectangle<int> strip (16, 74, 978, 56);
-        sections.push_back ({ "", strip });
-        auto r = strip.reduced (14, 0);
-        auto top = r.removeFromTop (34).withTrimmedTop (8);
-        sourceLabel.setBounds (top.removeFromLeft (64));
+        Rectangle<int> src (16, 74, 600, 80);
+        sections.push_back ({ "", src });
+        auto r = src.reduced (14, 0);
+        auto top = r.removeFromTop (38).withTrimmedTop (10);
+        sourceLabel.setBounds (top.removeFromLeft (60));
         for (auto& b : sourceButtons)
-        {
             b.setBounds (top.removeFromLeft (128).reduced (3, 0));
-        }
-        top.removeFromLeft (16);
-        voicingSlider.setBounds (top.removeFromRight (170));
-        voicingLabel.setBounds (top.removeFromRight (70));
-        sourceInfo.setBounds (r.withTrimmedLeft (64).withHeight (18));
+        auto bottom = r.removeFromTop (30).withTrimmedTop (4);
+        voicingSlider.setBounds (bottom.removeFromRight (150));
+        voicingLabel.setBounds (bottom.removeFromRight (58));
+        sourceInfo.setBounds (bottom.withTrimmedLeft (57));
+
+        Rectangle<int> lrn (628, 74, 366, 80);
+        sections.push_back ({ "", lrn });
+        auto l = lrn.reduced (14, 0);
+        auto ltop = l.removeFromTop (38).withTrimmedTop (10);
+        learnLabel.setBounds (ltop.removeFromLeft (86));
+        learnTarget.setBounds (ltop.removeFromLeft (110).reduced (2, 0));
+        learnButton.setBounds (ltop.removeFromLeft (74).reduced (3, 0));
+        undoButton.setBounds (ltop.reduced (3, 0));
+        learnStatus.setBounds (l.removeFromTop (30).withTrimmedTop (5).withTrimmedBottom (1));
     }
 
-    const int row1Y = 142, row2Y = 346, row3Y = 550, rowH = 192;
+    const int row1Y = 166, row2Y = 370, row3Y = 574, rowH = 192;
 
     layoutRow ({ 16, row1Y, 556, rowH }, "INPUT & CLEAN-UP",
                { "input", "polarity", "lowcut", "hicut", "notchfreq", "notchdepth", "notchq" }, 0);

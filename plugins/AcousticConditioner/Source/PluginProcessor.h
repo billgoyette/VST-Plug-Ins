@@ -2,12 +2,13 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "AcousticDSP.h"
+#include "AutoLearn.h"
 
-class AcousticConditionerProcessor : public juce::AudioProcessor
+class AcousticConditionerProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     AcousticConditionerProcessor();
-    ~AcousticConditionerProcessor() override = default;
+    ~AcousticConditionerProcessor() override { stopTimer(); }
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -38,6 +39,19 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     acdsp::Conditioner dsp;
 
+    // ---- Auto Learn (message thread only) ----
+    enum class LearnStatus { Idle, Listening, Done, Failed };
+    void startLearn();
+    void cancelLearn();
+    void undoLearn();
+    bool canUndoLearn() const { return undoState.isValid(); }
+    LearnStatus getLearnStatus() const { return learnStatus; }
+    float getLearnProgress() const { return dsp.learn.progress(); }
+    juce::String getLearnMessage() const;
+    juce::String getLearnDetail() const { return learnDetail; }
+    int  getLearnTarget() const { return (int) apvts.state.getProperty ("learnTarget", 0); }
+    void setLearnTarget (int t) { apvts.state.setProperty ("learnTarget", t, nullptr); }
+
 private:
     struct P
     {
@@ -49,6 +63,15 @@ private:
       satDrive, satType, exciteFreq, exciteTreble, exciteBass, source, voicing;
 
     int currentProgram = 0;
+
+    void timerCallback() override;
+    void finishLearn (int samples);
+    void applyLearnResult (const acdsp::learn::Result&);
+
+    LearnStatus learnStatus = LearnStatus::Idle;
+    juce::String learnMessage, learnDetail;
+    juce::ValueTree undoState;
+    double learnStartMs = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AcousticConditionerProcessor)
 };

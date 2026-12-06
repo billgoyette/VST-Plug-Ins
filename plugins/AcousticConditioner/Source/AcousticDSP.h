@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <vector>
 
 namespace acdsp
 {
@@ -448,6 +449,55 @@ private:
 };
 
 //==============================================================================
+// Auto Learn capture. The audio thread copies the (source-voiced, pre-trim)
+// mono signal into a preallocated buffer while learning, skipping silence.
+// When enough audio is in, it flips to Ready and stops writing; the message
+// thread then analyses the buffer. No allocation or locking on the audio thread.
+class LearnCapture
+{
+public:
+    enum State { Idle = 0, Capturing = 1, Ready = 2 };
+
+    void prepare (double sampleRate)
+    {
+        state.store (Idle);
+        written.store (0);
+        fs = sampleRate;
+        target = (int) (sampleRate * kSeconds);
+        buf.assign ((size_t) target + kSubBlock, 0.0f);
+    }
+
+    void start()  { written.store (0, std::memory_order_relaxed); state.store (Capturing, std::memory_order_release); }
+    void cancel() { state.store (Idle, std::memory_order_release); }
+    int  getState() const { return state.load (std::memory_order_acquire); }
+    float progress() const { return target > 0 ? (float) written.load (std::memory_order_relaxed) / (float) target : 0.0f; }
+    int  samplesCaptured() const { return written.load (std::memory_order_acquire); }
+    const float* data() const { return buf.data(); }
+    double sampleRate() const { return fs; }
+
+    // audio thread: one sub-block of mono samples
+    inline void push (const double* x, int n) noexcept
+    {
+        if (state.load (std::memory_order_acquire) != Capturing || buf.empty()) return;
+        double e = 0.0;
+        for (int i = 0; i < n; ++i) e += x[i] * x[i];
+        if (e / std::max (1, n) < 3.2e-6) return;  // below ~ -55 dBFS: skip silence
+        int w = written.load (std::memory_order_relaxed);
+        for (int i = 0; i < n && w < (int) buf.size(); ++i) buf[(size_t) w++] = (float) x[i];
+        written.store (w, std::memory_order_release);
+        if (w >= target) state.store (Ready, std::memory_order_release);
+    }
+
+    static constexpr double kSeconds = 12.0;
+
+private:
+    std::vector<float> buf;
+    std::atomic<int> state { Idle }, written { 0 };
+    int target = 0;
+    double fs = 48000.0;
+};
+
+//==============================================================================
 class Conditioner
 {
 public:
@@ -459,6 +509,7 @@ public:
         comp.prepare (fs);
         sat.prepare (fs);
         exciter.prepare (fs);
+        learn.prepare (fs);
         smoothCoef = std::exp (-(double) kSubBlock / (0.030 * fs)); // ~30 ms parameter glide
         firstBlock = true;
         firstVoicing = true;
@@ -472,6 +523,8 @@ public:
     }
 
     void setParams (const Params& p) { target = p; }
+
+    LearnCapture learn;
 
     // Meter readouts (dB of reduction), safe to read from another thread.
     std::atomic<float> boomCutDb { 0.0f }, quackCutDb { 0.0f }, compGrDb { 0.0f };
@@ -489,19 +542,22 @@ public:
             updateSmoothedAndCoefficients();
 
             const double inGain  = dbToGain (cur.inputDb) * (target.invert ? -1.0 : 1.0);
+            const double learnScale = 1.0 / dbToGain (cur.inputDb); // capture pre-trim level
+            double learnBlock[kSubBlock];
             const double outGain = dbToGain (cur.outputDb);
             const double wet = cur.blend, dry = 1.0 - cur.blend;
 
             for (int i = start; i < start + n; ++i)
             {
                 double x[kMaxChannels] {}, d[kMaxChannels] {};
-                double mono = 0.0;
+                double mono = 0.0, preMono = 0.0;
 
                 for (int ch = 0; ch < numChannels; ++ch)
                 {
                     double s = channels[ch][i] * inGain;
                     d[ch] = s;
                     for (auto& vb : voice) s = vb.process (s, ch);
+                    preMono += s;
                     s = lowCut1.process (s, ch);
                     s = lowCut2.process (s, ch);
                     s = notch.process (s, ch);
@@ -509,6 +565,7 @@ public:
                     mono += s;
                 }
                 mono /= numChannels;
+                learnBlock[i - start] = preMono / numChannels * learnScale;
                 boom.detect (mono);
                 quack.detect (mono);
 
@@ -538,6 +595,7 @@ public:
                     channels[ch][i] = (float) ((x[ch] * g * wet + d[ch] * dry) * outGain);
             }
 
+            learn.push (learnBlock, n);
             maxBoom  = std::max (maxBoom,  boom.currentCutDb());
             maxQuack = std::max (maxQuack, quack.currentCutDb());
         }

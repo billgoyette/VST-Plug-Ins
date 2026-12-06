@@ -5,7 +5,7 @@ Each plug-in lives in its own folder under `plugins/`, and one shared build make
 
 | Plug-in | What it does |
 |---|---|
-| [Acoustic Conditioner](plugins/AcousticConditioner) | Tone shaping for DI (piezo or magnetic) or condenser-mic'd acoustic guitar, with source voicing, tamers, EQ, saturation, exciter and compression |
+| [Acoustic Conditioner](plugins/AcousticConditioner) | Tone shaping for DI (piezo or magnetic) or condenser-mic'd acoustic guitar, with Auto Learn, source voicing, tamers, EQ, saturation, exciter and compression |
 
 ## Getting the plug-ins (no compiler needed)
 

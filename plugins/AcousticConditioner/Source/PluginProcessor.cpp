@@ -110,7 +110,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AcousticConditionerProcessor
     add ("voicing",    "Voicing",      FRange (0.0f, 1.0f, 0.01f),             1.0f, fmtPct);
     add ("lowcut",     "Low Cut",      freqRange (20.0f, 400.0f, 90.0f),       40.0f, fmtHz, "Hz");
     add ("notchfreq",  "Notch Freq",   freqRange (50.0f, 500.0f, 150.0f),     120.0f, fmtHz, "Hz");
-    add ("notchdepth", "Notch Depth",  FRange (0.0f, 18.0f, 0.1f),               0.0f, fmtDb, "dB");
+    add ("notchdepth", "Notch Depth",  FRange (0.0f, 18.0f, 0.1f),               0.0f,
+         [] (float v, int) { return v < 0.05f ? juce::String ("0.0 dB") : "-" + juce::String (v, 1) + " dB"; }, "dB");
     add ("notchq",     "Notch Width",  freqRange (1.0f, 12.0f, 4.0f),           4.0f, fmtQ);
     add ("boomfreq",   "Boom Freq",    freqRange (80.0f, 400.0f, 180.0f),     180.0f, fmtHz, "Hz");
     add ("boomamt",    "Boom Tamer",   FRange (0.0f, 1.0f, 0.01f),               0.0f, fmtPct);
@@ -265,6 +266,120 @@ void AcousticConditionerProcessor::setStateInformation (const void* data, int si
             currentProgram = tree.getProperty ("program", 0);
             apvts.replaceState (tree);
         }
+}
+
+//==============================================================================
+// Auto Learn
+void AcousticConditionerProcessor::startLearn()
+{
+    dsp.learn.start();
+    learnStatus  = LearnStatus::Listening;
+    learnStartMs = juce::Time::getMillisecondCounterHiRes();
+    learnDetail.clear();
+    startTimerHz (10);
+}
+
+void AcousticConditionerProcessor::cancelLearn()
+{
+    dsp.learn.cancel();
+    stopTimer();
+    learnStatus  = LearnStatus::Idle;
+    learnMessage = "Learn cancelled.";
+}
+
+void AcousticConditionerProcessor::undoLearn()
+{
+    if (! undoState.isValid()) return;
+    apvts.replaceState (undoState.createCopy());
+    undoState = {};
+    learnStatus  = LearnStatus::Idle;
+    learnMessage = "Settings restored to how they were before Learn.";
+}
+
+juce::String AcousticConditionerProcessor::getLearnMessage() const
+{
+    if (learnStatus == LearnStatus::Listening)
+    {
+        const double secs = (juce::Time::getMillisecondCounterHiRes() - learnStartMs) / 1000.0;
+        if (dsp.learn.samplesCaptured() == 0 && secs > 2.0)
+            return "Waiting for audio... start playback of the guitar track.";
+        return "Listening... keep playing (" + juce::String (juce::roundToInt (getLearnProgress() * 100.0f)) + "%)";
+    }
+    if (learnMessage.isEmpty())
+        return "Press LEARN, then play 15+ seconds of the part.";
+    return learnMessage;
+}
+
+void AcousticConditionerProcessor::timerCallback()
+{
+    if (learnStatus != LearnStatus::Listening) { stopTimer(); return; }
+
+    const int state = dsp.learn.getState();
+    const double secs = (juce::Time::getMillisecondCounterHiRes() - learnStartMs) / 1000.0;
+
+    if (state == acdsp::LearnCapture::Ready)
+        finishLearn (dsp.learn.samplesCaptured());
+    else if (state == acdsp::LearnCapture::Idle) // audio engine was reset (sample rate change etc.)
+    {
+        stopTimer();
+        learnStatus  = LearnStatus::Failed;
+        learnMessage = "Learning was interrupted - please try again.";
+    }
+    else if (secs > 90.0)
+    {
+        // timed out: use what we have if it's enough
+        const int got = dsp.learn.samplesCaptured();
+        if (got > (int) (dsp.learn.sampleRate() * 4.0)) finishLearn (got);
+        else
+        {
+            dsp.learn.cancel();
+            stopTimer();
+            learnStatus  = LearnStatus::Failed;
+            learnMessage = "Didn't hear enough guitar - play the track while learning.";
+        }
+    }
+}
+
+void AcousticConditionerProcessor::finishLearn (int samples)
+{
+    dsp.learn.cancel(); // stop the audio thread writing; [0, samples) is stable
+    stopTimer();
+
+    const auto target = getLearnTarget() == 1 ? acdsp::learn::Target::Sparse : acdsp::learn::Target::BandMix;
+    const auto result = acdsp::learn::analyse (dsp.learn.data(), samples, dsp.learn.sampleRate(), target);
+
+    learnMessage = result.message;
+    learnDetail  = result.detail;
+    if (! result.ok) { learnStatus = LearnStatus::Failed; return; }
+
+    applyLearnResult (result);
+    learnStatus = LearnStatus::Done;
+}
+
+void AcousticConditionerProcessor::applyLearnResult (const acdsp::learn::Result& r)
+{
+    undoState = apvts.copyState();
+
+    auto set = [this] (const char* id, float value)
+    {
+        if (auto* p = apvts.getParameter (id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        }
+    };
+
+    set ("input", r.inputDb);       set ("output", r.outputDb);
+    set ("lowcut", r.lowCutHz);     set ("hicut", r.hiCutHz);
+    set ("notchdepth", r.notchDepthDb);
+    if (r.notchDepthDb > 0.0f) { set ("notchfreq", r.notchHz); set ("notchq", r.notchQ); }
+    set ("boomamt", r.boomAmt);     set ("boomfreq", r.boomHz);
+    set ("quackamt", r.quackAmt);   set ("quackfreq", r.quackHz);
+    set ("bass", r.bassDb);         set ("lowmid", r.lowMidDb);
+    set ("mid", r.midDb);           set ("midfreq", r.midHz);       set ("midq", r.midQ);
+    set ("presence", r.presenceDb); set ("treble", r.trebleDb);     set ("air", r.airDb);
+    set ("comp", r.comp);
 }
 
 juce::AudioProcessorEditor* AcousticConditionerProcessor::createEditor()

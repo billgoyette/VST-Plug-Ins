@@ -30,6 +30,36 @@ before everything else, so the rest of the controls start from a fixed-up sound.
 The voicings are typical-case starting points; every guitar, pickup, mic and room differs.
 Switching source during playback glides smoothly (no clicks).
 
+**Auto Learn** (top right)
+1. Pick the target: **Band Mix** (leaner lows to sit with bass and drums) or
+   **Sparse / Solo** (fuller, for guitar-and-vocal or solo arrangements).
+2. Set the **Source** mode first if it applies; Learn listens after the source voicing.
+3. Press **LEARN** and play the track. It needs about 12 seconds of actual playing
+   (silence is skipped); the bar shows progress. Press **STOP** to cancel.
+4. When it's done, the knobs move and a summary appears. **Hover over the summary** for the full report.
+5. Don't like it? **UNDO** puts every setting back exactly as it was.
+
+What it sets:
+- **Input / Output**: gain-stages the track to about -18 dBFS RMS going into the strip, and
+  sets Output to the opposite so your fader level doesn't jump.
+- **Compressor**: from the part's dynamic range (verse-to-chorus swing) and transient peaks.
+  Roughly 15% for an even part, up to 60% for a very dynamic one.
+- **Low Cut**: from how much energy sits below about 90 Hz compared with the target.
+- **Notch**: only if it finds a resonance that rings in most of the take
+  (a body mode, room mode or stand/feedback ring) above the low cut. Otherwise it's left off.
+- **Harsh peak**: a persistent resonant peak between 2 and 6 kHz takes the sweepable Mid band as a cut.
+- **Boom Tamer**: the low band that sits furthest above the target, with an amount
+  based on how far above and how much it jumps note to note.
+- **Quack Tamer**: the upper-mid band that leaps up on pick attacks more than the rest of
+  the spectrum does (the signature of under-saddle quack).
+- **EQ**: Bass, Low-Mid, Mid, Presence, Treble and Air are fitted to match the take to a
+  "mix-ready acoustic" target curve. About 80% of the full correction is applied,
+  leaving room for taste.
+
+Learn leaves Source, Voicing, Polarity, Saturation, Exciter and Blend alone.
+Use a representative section: the busiest strummed part for a rhythm track, or the main
+fingerpicked passage. It's a starting point; trust your ears and the meters afterwards.
+
 **Input & Clean-up**
 - **Input**: trim (±18 dB). Sets how hard the compressor works.
 - **Polarity**: flips the phase. Use when blending with a mic track that sounds thin together.

@@ -32,6 +32,18 @@ private:
 };
 
 //==============================================================================
+class LearnStatusView : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void set (const juce::String& text, float progress, bool listening);
+    void paint (juce::Graphics&) override;
+private:
+    juce::String message;
+    float prog = 0.0f;
+    bool active = false;
+};
+
+//==============================================================================
 class AcousticConditionerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -71,6 +83,14 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> voicingAttachment;
     std::unique_ptr<juce::ParameterAttachment> sourceAttachment;
     void showSource (int index);
+
+    // Auto Learn
+    juce::Label learnLabel;
+    juce::ComboBox learnTarget;
+    juce::TextButton learnButton { "LEARN" }, undoButton { "UNDO" };
+    LearnStatusView learnStatus;
+    juce::TooltipWindow tooltips { this, 400 };
+    void updateLearnUi();
 
     juce::ComboBox satType;
     juce::Label satTypeLabel;
