@@ -3,7 +3,7 @@ juce_add_plugin(FourLineDelay
     PLUGIN_MANUFACTURER_CODE Bgoy
     PLUGIN_CODE              F4Ld
     PRODUCT_NAME             "Four Line Delay"
-    VERSION                  1.0.0
+    VERSION                  1.0.1
     FORMATS                  VST3
     IS_SYNTH                 FALSE
     NEEDS_MIDI_INPUT         FALSE

@@ -27,3 +27,9 @@ endif()
 add_subdirectory(plugins/AcousticConditioner)
 add_subdirectory(plugins/CrossDelay)
 add_subdirectory(plugins/FourLineDelay)
+
+# CI loads every built plug-in with this small host (cmake -DBUILD_PLUGIN_CHECK=ON).
+option(BUILD_PLUGIN_CHECK "Build the PluginCheck test host" OFF)
+if(BUILD_PLUGIN_CHECK)
+    add_subdirectory(tools/PluginCheck)
+endif()
