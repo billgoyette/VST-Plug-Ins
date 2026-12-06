@@ -26,4 +26,4 @@ endif()
 # One folder per plug-in. Add new ones here.
 add_subdirectory(plugins/AcousticConditioner)
 add_subdirectory(plugins/CrossDelay)
-add_subdirectory(plugins/EightLineDelay)
+add_subdirectory(plugins/FourLineDelay)

@@ -1,8 +1,8 @@
-juce_add_plugin(EightLineDelay
+juce_add_plugin(FourLineDelay
     COMPANY_NAME             "Bill Goyette"
     PLUGIN_MANUFACTURER_CODE Bgoy
-    PLUGIN_CODE              E8Ld
-    PRODUCT_NAME             "Eight Line Delay"
+    PLUGIN_CODE              F4Ld
+    PRODUCT_NAME             "Four Line Delay"
     VERSION                  1.0.0
     FORMATS                  VST3
     IS_SYNTH                 FALSE
@@ -13,16 +13,16 @@ juce_add_plugin(EightLineDelay
     COPY_PLUGIN_AFTER_BUILD  FALSE        # CI can't write to Program Files
     VST3_CATEGORIES          Fx Delay)
 
-target_sources(EightLineDelay PRIVATE
+target_sources(FourLineDelay PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp)
 
-target_compile_definitions(EightLineDelay PUBLIC
+target_compile_definitions(FourLineDelay PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
-target_link_libraries(EightLineDelay
+target_link_libraries(FourLineDelay
     PRIVATE
         juce::juce_audio_processors
         juce::juce_gui_basics

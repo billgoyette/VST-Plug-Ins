@@ -1,13 +1,13 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "EightLinePresets.h"
+#include "FourLineDSP.h"
 
-class EightLineProcessor : public juce::AudioProcessor
+class FourLineProcessor : public juce::AudioProcessor
 {
 public:
-    EightLineProcessor();
-    ~EightLineProcessor() override = default;
+    FourLineProcessor();
+    ~FourLineProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -34,34 +34,29 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    static juce::String pid (int band, const char* name) { return "b" + juce::String (band + 1) + "_" + name; }
+    static const char* delayPrefix (int i) { static const char* p[] = { "l1", "l2", "r1", "r2" }; return p[i]; }
+    static juce::String pid (int i, const char* name) { return juce::String (delayPrefix (i)) + "_" + name; }
 
-    // Builds engine parameters from the current parameter values (any thread).
-    eld::Params buildParams() const;
+    fld::Params buildParams() const;
 
-    // Message thread: renders the echo pattern of the current settings for the
-    // rhythm display (peak envelope per column). Returns the window length in ms.
+    // Message thread: echo pattern of the current settings for the display.
+    // Returns the window length in ms.
     double renderPattern (std::vector<float>& envL, std::vector<float>& envR, int columns);
 
     juce::AudioProcessorValueTreeState apvts;
-    eld::EightLineDelay dsp;
+    fld::FourLineDelay dsp;
     std::atomic<float> hostBpm { 120.0f };
     std::atomic<bool>  hostHasTempo { false };
-    double lastPreviewPatternMs = 0.0; // set by renderPattern
 
 private:
-    struct BandPtrs
-    {
-        std::atomic<float> *on, *in, *phase, *group, *wave, *time, *lcf, *hcf, *fb, *tap, *speed, *depth, *pan, *level;
-    };
-    std::array<BandPtrs, eld::kBands> bp {};
-    std::atomic<float> *effect = nullptr, *direct = nullptr, *sync = nullptr, *length = nullptr;
+    struct DelayPtrs { std::atomic<float> *div, *fb, *level; };
+    std::array<DelayPtrs, fld::kDelays> dp {};
+    std::atomic<float> *cross = nullptr, *type = nullptr, *modDepth = nullptr, *modRate = nullptr, *mix = nullptr;
 
     static constexpr int kChunk = 512;
     std::vector<float> sL, sR, oL, oR;
     int currentProgram = 0;
+    fld::FourLineDelay preview;
 
-    eld::EightLineDelay preview; // offline engine for the rhythm display
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EightLineProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FourLineProcessor)
 };
