@@ -1,0 +1,36 @@
+# VST Plug-Ins
+
+Bill Goyette's home-built VST3 effects, written with [JUCE](https://juce.com).
+Each plug-in lives in its own folder under `plugins/`, and one shared build makes all of them.
+
+| Plug-in | What it does |
+|---|---|
+| [Acoustic Conditioner](plugins/AcousticConditioner) | DI-preamp-style tone shaping to make a recorded acoustic guitar sit in a mix |
+
+## Getting the plug-ins (no compiler needed)
+
+Every push to `main` builds the Windows VST3s on GitHub.
+
+1. Open the **Actions** tab, click the latest green **Build plug-ins** run.
+2. Under **Artifacts**, download **VST3-Windows** and unzip it.
+3. Copy each `.vst3` folder (e.g. `Acoustic Conditioner.vst3`) into
+   `C:\Program Files\Common Files\VST3\`.
+4. In Fender Studio Pro, rescan plug-ins. It shows up under the vendor **Bill Goyette**.
+
+You can also start a build by hand: Actions → Build plug-ins → **Run workflow**.
+
+## Building locally (optional)
+
+Needs CMake 3.22+ and Visual Studio 2022 (Desktop C++ workload).
+
+```
+cmake -S . -B build -A x64
+cmake --build build --config Release
+```
+
+JUCE 8.0.4 is downloaded automatically during the first configure.
+
+## Adding another plug-in
+
+Make `plugins/NewThing/` with its own `CMakeLists.txt` and `Source/`, give it a unique
+4-character `PLUGIN_CODE`, and add `add_subdirectory(plugins/NewThing)` to the top-level `CMakeLists.txt`.

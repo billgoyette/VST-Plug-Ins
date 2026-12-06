@@ -1,0 +1,36 @@
+name: Build plug-ins
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-vst3:
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Configure (downloads JUCE 8.0.4)
+        run: cmake -S . -B build -A x64
+
+      - name: Build (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Collect VST3 bundles
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Get-ChildItem -Path build -Recurse -Directory -Filter *.vst3 |
+            Where-Object { $_.FullName -match '\\Release\\VST3\\' } |
+            ForEach-Object { Copy-Item $_.FullName -Destination dist -Recurse }
+          Get-ChildItem dist
+          if (-not (Get-ChildItem dist)) { throw "No VST3 bundles were produced" }
+
+      - name: Upload VST3s
+        uses: actions/upload-artifact@v4
+        with:
+          name: VST3-Windows
+          path: dist
