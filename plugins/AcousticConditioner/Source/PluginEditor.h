@@ -64,6 +64,14 @@ private:
     juce::Label polarityLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> polarityAttachment;
 
+    // Source selector strip
+    std::array<juce::TextButton, 4> sourceButtons;
+    juce::Label sourceLabel, sourceInfo, voicingLabel;
+    juce::Slider voicingSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> voicingAttachment;
+    std::unique_ptr<juce::ParameterAttachment> sourceAttachment;
+    void showSource (int index);
+
     juce::ComboBox satType;
     juce::Label satTypeLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> satTypeAttachment;

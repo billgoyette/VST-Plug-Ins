@@ -33,7 +33,7 @@ const std::vector<Preset>& presets()
     static const std::vector<Preset> list {
         { "Init (Flat)", {} },
         { "Piezo DI - Mix Ready",
-          { { "lowcut", 80 }, { "boomfreq", 160 }, { "boomamt", 0.4f }, { "quackfreq", 1200 }, { "quackamt", 0.6f },
+          { { "source", 1 }, { "lowcut", 80 }, { "boomfreq", 160 }, { "boomamt", 0.4f }, { "quackfreq", 1200 }, { "quackamt", 0.6f },
             { "bass", -2 }, { "lowmid", -2 }, { "mid", -3 }, { "midfreq", 1000 }, { "midq", 1.2f },
             { "presence", 2 }, { "treble", 1 }, { "air", 3 }, { "hicut", 14000 }, { "comp", 0.4f },
             { "satdrive", 0.2f }, { "sattype", 1 } } },
@@ -46,7 +46,7 @@ const std::vector<Preset>& presets()
           { { "lowcut", 60 }, { "boomfreq", 140 }, { "boomamt", 0.3f }, { "quackamt", 0.2f },
             { "bass", 1 }, { "lowmid", -1 }, { "presence", 1.5f }, { "treble", 1 }, { "air", 2 }, { "comp", 0.3f } } },
         { "Mic'd Dreadnought - Tame Boom",
-          { { "lowcut", 90 }, { "boomfreq", 120 }, { "boomamt", 0.6f },
+          { { "source", 3 }, { "lowcut", 90 }, { "boomfreq", 120 }, { "boomamt", 0.6f },
             { "bass", -2 }, { "lowmid", -3 }, { "mid", -2 }, { "midfreq", 400 }, { "midq", 1.0f },
             { "presence", 1.5f }, { "air", 2 }, { "comp", 0.35f } } },
         { "Singer-Songwriter Upfront",
@@ -54,7 +54,7 @@ const std::vector<Preset>& presets()
             { "lowmid", -2 }, { "mid", -2 }, { "midfreq", 500 }, { "presence", 3 }, { "air", 3 }, { "comp", 0.45f },
             { "satdrive", 0.25f }, { "excfreq", 4000 }, { "exctreble", 0.3f }, { "excbass", 0.2f } } },
         { "Live - Feedback Fighter",
-          { { "lowcut", 100 }, { "notchfreq", 110 }, { "notchdepth", 12 }, { "notchq", 8 },
+          { { "source", 1 }, { "lowcut", 100 }, { "notchfreq", 110 }, { "notchdepth", 12 }, { "notchq", 8 },
             { "boomamt", 0.5f }, { "quackamt", 0.4f }, { "lowmid", -2 }, { "presence", 1 },
             { "hicut", 12000 }, { "comp", 0.3f } } },
         { "Lap Steel / Resonator Smooth",
@@ -69,6 +69,21 @@ const std::vector<Preset>& presets()
           { { "lowcut", 90 }, { "boomamt", 0.35f }, { "quackamt", 0.3f }, { "lowmid", -2 }, { "presence", 1 },
             { "satdrive", 0.25f }, { "sattype", 0 }, { "excfreq", 4500 }, { "exctreble", 0.5f },
             { "excbass", 0.15f }, { "comp", 0.4f } } },
+        { "Condenser 12in @ 12th - Natural",
+          { { "source", 3 }, { "lowcut", 70 }, { "boomfreq", 150 }, { "boomamt", 0.3f },
+            { "lowmid", -1 }, { "presence", 1 }, { "air", 2 }, { "satdrive", 0.15f }, { "comp", 0.3f } } },
+        { "Condenser - Strummed in Dense Mix",
+          { { "source", 3 }, { "lowcut", 130 }, { "boomfreq", 180 }, { "boomamt", 0.45f },
+            { "lowmid", -3 }, { "mid", -1.5f }, { "midfreq", 700 }, { "presence", 2 }, { "air", 3 },
+            { "excfreq", 5000 }, { "exctreble", 0.3f }, { "comp", 0.5f } } },
+        { "Condenser - Fingerstyle Intimate",
+          { { "source", 3 }, { "lowcut", 60 }, { "boomfreq", 130 }, { "boomamt", 0.3f },
+            { "bass", 1 }, { "air", 2 }, { "satdrive", 0.2f }, { "sattype", 1 },
+            { "excbass", 0.2f }, { "comp", 0.35f } } },
+        { "Magnetic Soundhole - Acoustic Tone",
+          { { "source", 2 }, { "lowcut", 80 }, { "boomfreq", 120 }, { "boomamt", 0.3f },
+            { "mid", -1 }, { "midfreq", 800 }, { "presence", 1 }, { "excfreq", 4500 },
+            { "exctreble", 0.35f }, { "comp", 0.35f } } },
     };
     return list;
 }
@@ -90,6 +105,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout AcousticConditionerProcessor
 
     add ("input",      "Input",        FRange (-18.0f, 18.0f, 0.1f), 0.0f, fmtDb, "dB");
     ps.push_back (std::make_unique<AudioParameterBool> (ParameterID { "invert", 1 }, "Polarity Invert", false));
+    ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "source", 1 }, "Source",
+                      StringArray { "Neutral", "Piezo DI", "Magnetic DI", "Condenser Mic" }, 0));
+    add ("voicing",    "Voicing",      FRange (0.0f, 1.0f, 0.01f),             1.0f, fmtPct);
     add ("lowcut",     "Low Cut",      freqRange (20.0f, 400.0f, 90.0f),       40.0f, fmtHz, "Hz");
     add ("notchfreq",  "Notch Freq",   freqRange (50.0f, 500.0f, 150.0f),     120.0f, fmtHz, "Hz");
     add ("notchdepth", "Notch Depth",  FRange (0.0f, 18.0f, 0.1f),               0.0f, fmtDb, "dB");
@@ -142,6 +160,7 @@ AcousticConditionerProcessor::AcousticConditionerProcessor()
     bind (hiCut, "hicut");       bind (comp, "comp");         bind (blend, "blend");
     bind (output, "output");
     bind (satDrive, "satdrive"); bind (satType, "sattype");
+    bind (source, "source"); bind (voicing, "voicing");
     bind (exciteFreq, "excfreq"); bind (exciteTreble, "exctreble"); bind (exciteBass, "excbass");
 }
 
@@ -170,6 +189,8 @@ void AcousticConditionerProcessor::processBlock (juce::AudioBuffer<float>& buffe
     acdsp::Params p;
     p.inputDb      = input.get();
     p.invert       = invert.get() > 0.5f;
+    p.sourceMode   = juce::roundToInt (source.get());
+    p.voicing      = voicing.get();
     p.lowCutHz     = lowCut.get();
     p.notchHz      = notchFreq.get();
     p.notchDepthDb = notchDepth.get();

@@ -46,7 +46,7 @@ private:
     };
     P input, invert, lowCut, notchFreq, notchDepth, notchQ, boomFreq, boomAmt, quackFreq, quackAmt,
       bass, lowMid, mid, midFreq, midQ, presence, treble, air, hiCut, comp, blend, output,
-      satDrive, satType, exciteFreq, exciteTreble, exciteBass;
+      satDrive, satType, exciteFreq, exciteTreble, exciteBass, source, voicing;
 
     int currentProgram = 0;
 

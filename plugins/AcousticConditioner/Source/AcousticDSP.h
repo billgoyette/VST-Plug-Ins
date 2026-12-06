@@ -2,6 +2,7 @@
 //
 // Signal flow (per channel, stereo-linked dynamics):
 //   Input trim / polarity
+//   -> Source voicing (Neutral / Piezo DI / Magnetic DI / Condenser Mic)
 //   -> Low Cut (24 dB/oct Butterworth)
 //   -> Notch (feedback / boom notch, variable depth + width)
 //   -> Boom Tamer   (dynamic low-mid cut, level-independent detection)
@@ -252,10 +253,42 @@ private:
 };
 
 //==============================================================================
+// Source voicing: a fixed corrective curve per source type, applied before the
+// user controls so the rest of the strip starts from a "fixed" sound.
+// Five bands: low shelf, three peaks, high shelf. Each mode = {freq, Q, gain}.
+enum class SourceMode { Neutral = 0, PiezoDI, MagneticDI, CondenserMic };
+
+struct VoicingBand { double hz, q, db; };
+using VoicingCurve = std::array<VoicingBand, 5>;
+
+inline const VoicingCurve& voicingFor (SourceMode m)
+{
+    static const VoicingCurve neutral   {{ { 100, 0.7, 0 }, { 250, 1.0, 0 }, { 1200, 1.0, 0 }, { 5000, 1.0, 0 }, { 12000, 0.7, 0 } }};
+    // Under-saddle piezo: thin, quacky, zingy. Add body, soften quack and zing.
+    static const VoicingCurve piezo     {{ { 110, 0.7,  1.5 }, { 220, 0.8,  1.5 }, { 1200, 1.2, -3.0 }, { 6000, 1.0, -2.5 }, { 12000, 0.7,  1.0 } }};
+    // Magnetic soundhole pickup: boomy, honky, dark, little string attack.
+    static const VoicingCurve magnetic  {{ {  90, 0.7, -1.5 }, { 120, 1.2, -1.5 }, {  500, 1.0, -2.5 }, { 3500, 0.8,  3.0 }, {  9000, 0.7,  3.5 } }};
+    // Small/large condenser ~12" from the 12th fret: natural, but room/proximity
+    // rumble, a little low-mid mud and some condenser edge. Add a touch of clarity/air.
+    static const VoicingCurve condenser {{ {  80, 0.7, -2.0 }, { 220, 1.0, -2.0 }, { 2800, 2.0, -1.5 }, { 5000, 0.8,  1.0 }, { 12000, 0.7,  1.5 } }};
+
+    switch (m)
+    {
+        case SourceMode::PiezoDI:      return piezo;
+        case SourceMode::MagneticDI:   return magnetic;
+        case SourceMode::CondenserMic: return condenser;
+        case SourceMode::Neutral:      return neutral;
+    }
+    return neutral;
+}
+
+//==============================================================================
 struct Params
 {
     float inputDb      = 0.0f;
     bool  invert       = false;
+    int   sourceMode   = 0;        // SourceMode
+    float voicing      = 1.0f;     // 0..1, how strongly the source voicing applies
     float lowCutHz     = 40.0f;    // 20..400
     float notchHz      = 120.0f;   // 50..500
     float notchDepthDb = 0.0f;     // 0..18 (cut)
@@ -428,6 +461,7 @@ public:
         exciter.prepare (fs);
         smoothCoef = std::exp (-(double) kSubBlock / (0.030 * fs)); // ~30 ms parameter glide
         firstBlock = true;
+        firstVoicing = true;
         reset();
     }
 
@@ -467,6 +501,7 @@ public:
                 {
                     double s = channels[ch][i] * inGain;
                     d[ch] = s;
+                    for (auto& vb : voice) s = vb.process (s, ch);
                     s = lowCut1.process (s, ch);
                     s = lowCut2.process (s, ch);
                     s = notch.process (s, ch);
@@ -553,6 +588,8 @@ private:
             glide (cur.exciteTreble, t.exciteTreble); glide (cur.exciteBass, t.exciteBass);
         }
 
+        updateVoicing();
+
         // 4th-order Butterworth high-pass = two 2nd-order sections
         lowCut1.setHighPass (fs, cur.lowCutHz, 0.54119610);
         lowCut2.setHighPass (fs, cur.lowCutHz, 1.30656296);
@@ -572,9 +609,35 @@ private:
         comp.setAmount (cur.comp);
     }
 
-    std::array<Biquad*, 10> allFilters()
+    std::array<Biquad*, 15> allFilters()
     {
-        return { &lowCut1, &lowCut2, &notch, &bass, &lowMid, &mid, &presence, &treble, &air, &hiCut };
+        return { &lowCut1, &lowCut2, &notch, &bass, &lowMid, &mid, &presence, &treble, &air, &hiCut,
+                 &voice[0], &voice[1], &voice[2], &voice[3], &voice[4] };
+    }
+
+    // Voicing bands glide toward the selected mode's curve (scaled by amount),
+    // so switching source is click-free.
+    void updateVoicing()
+    {
+        const auto& v = voicingFor ((SourceMode) std::clamp (target.sourceMode, 0, 3));
+        const double amount = std::clamp ((double) target.voicing, 0.0, 1.0);
+        for (size_t b = 0; b < 5; ++b)
+        {
+            auto& c = voiceCur[b];
+            const VoicingBand t { v[b].hz, v[b].q, v[b].db * amount };
+            if (firstVoicing) c = t;
+            else
+            {
+                const double k = smoothCoef;
+                c.hz = std::exp (std::log (t.hz) + (std::log (c.hz) - std::log (t.hz)) * k);
+                c.q  = t.q  + (c.q  - t.q)  * k;
+                c.db = t.db + (c.db - t.db) * k;
+            }
+            if (b == 0)      voice[b].setLowShelf  (fs, c.hz, c.db);
+            else if (b == 4) voice[b].setHighShelf (fs, c.hz, c.db);
+            else             voice[b].setPeak      (fs, c.hz, c.q, c.db);
+        }
+        firstVoicing = false;
     }
 
     double fs = 48000.0, smoothCoef = 0.0;
@@ -582,6 +645,9 @@ private:
     Params target;
     Smoothed cur {};
 
+    std::array<Biquad, 5> voice;
+    std::array<VoicingBand, 5> voiceCur {};
+    bool firstVoicing = true;
     Biquad lowCut1, lowCut2, notch, bass, lowMid, mid, presence, treble, air, hiCut;
     DynamicBand boom, quack;
     OneKnobComp comp;

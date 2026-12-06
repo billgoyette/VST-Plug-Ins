@@ -13,9 +13,22 @@ so an XY pair keeps its image.
 
 ## Signal flow
 
-Input → Polarity → Low Cut → Notch → Boom Tamer → Quack Tamer → EQ → Saturation → Exciter → Hi Cut → Compressor → Blend → Output
+Input → Polarity → Source Voicing → Low Cut → Notch → Boom Tamer → Quack Tamer → EQ → Saturation → Exciter → Hi Cut → Compressor → Blend → Output
 
 ## Controls
+
+**Source** (top strip). Pick what you recorded, and a corrective voicing is applied
+before everything else, so the rest of the controls start from a fixed-up sound.
+- **Neutral**: no correction (the default, so older sessions sound unchanged).
+- **Piezo DI** (under-saddle): adds body around 110–220 Hz, softens quack (~1.2 kHz) and zing (~6 kHz).
+- **Magnetic DI** (soundhole pickup): trims boom (~100 Hz) and honk (~500 Hz),
+  restores attack (~3.5 kHz) and sparkle (9 kHz+).
+- **Condenser Mic** (about 12" off the 12th fret): clears room/proximity rumble and low-mid mud
+  (~220 Hz), eases condenser edge (~2.8 kHz), adds a touch of clarity and air.
+- **Voicing**: how strongly the correction applies (0–100%). Double-click for 100%.
+
+The voicings are typical-case starting points; every guitar, pickup, mic and room differs.
+Switching source during playback glides smoothly (no clicks).
 
 **Input & Clean-up**
 - **Input**: trim (±18 dB). Sets how hard the compressor works.
@@ -66,7 +79,17 @@ Double-click any knob to reset it.
 
 Init (Flat) · Piezo DI - Mix Ready · Strummed Rhythm Bed · Fingerpicked Feature ·
 Mic'd Dreadnought - Tame Boom · Singer-Songwriter Upfront · Live - Feedback Fighter ·
-Lap Steel / Resonator Smooth · Vintage Tube Warmth · Studio Sheen (Tape + Exciter)
+Lap Steel / Resonator Smooth · Vintage Tube Warmth · Studio Sheen (Tape + Exciter) ·
+Condenser 12in @ 12th - Natural · Condenser - Strummed in Dense Mix ·
+Condenser - Fingerstyle Intimate · Magnetic Soundhole - Acoustic Tone
+
+Presets made for a particular source also set the Source mode.
+
+## Blending a DI and a mic
+
+Put one instance on the DI track (Piezo or Magnetic) and one on the mic track
+(Condenser Mic). Check the blend in mono; if the low end gets thinner when both are up,
+flip **Polarity** on one of them.
 
 They are starting points. Every guitar and pickup is different, so adjust Boom/Quack Freq by ear.
 

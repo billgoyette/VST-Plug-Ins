@@ -173,6 +173,47 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     polarityLabel.setFont (FontOptions (11.0f, Font::bold));
     addAndMakeVisible (polarityLabel);
 
+    // ---- Source strip -------------------------------------------------------
+    const char* sourceNames[] = { "NEUTRAL", "PIEZO DI", "MAGNETIC DI", "CONDENSER MIC" };
+    auto* sourceParam = proc.apvts.getParameter ("source");
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& b = sourceButtons[(size_t) i];
+        b.setButtonText (sourceNames[i]);
+        b.setClickingTogglesState (false);
+        b.onClick = [this, i]
+        {
+            if (sourceAttachment) sourceAttachment->setValueAsCompleteGesture ((float) i);
+        };
+        addAndMakeVisible (b);
+    }
+    sourceAttachment = std::make_unique<ParameterAttachment> (*sourceParam,
+        [this] (float v) { showSource (roundToInt (v)); });
+    sourceAttachment->sendInitialUpdate();
+
+    sourceLabel.setText ("SOURCE", dontSendNotification);
+    sourceLabel.setFont (FontOptions (12.0f, Font::bold));
+    sourceLabel.setColour (Label::textColourId, ConditionerLook::accent);
+    addAndMakeVisible (sourceLabel);
+    sourceInfo.setFont (FontOptions (12.0f));
+    sourceInfo.setColour (Label::textColourId, ConditionerLook::dim);
+    addAndMakeVisible (sourceInfo);
+
+    voicingLabel.setText ("VOICING", dontSendNotification);
+    voicingLabel.setFont (FontOptions (11.0f, Font::bold));
+    voicingLabel.setJustificationType (Justification::centredRight);
+    addAndMakeVisible (voicingLabel);
+    voicingSlider.setSliderStyle (Slider::LinearHorizontal);
+    voicingSlider.setTextBoxStyle (Slider::TextBoxRight, false, 48, 20);
+    voicingSlider.setColour (Slider::trackColourId, ConditionerLook::accent);
+    voicingSlider.setColour (Slider::backgroundColourId, ConditionerLook::meterBg);
+    voicingSlider.setColour (Slider::thumbColourId, ConditionerLook::cream);
+    voicingSlider.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
+    voicingSlider.setColour (Slider::textBoxTextColourId, ConditionerLook::cream);
+    addAndMakeVisible (voicingSlider);
+    voicingAttachment = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, "voicing", voicingSlider);
+    voicingSlider.setDoubleClickReturnValue (true, 1.0);
+
     satType.addItemList ({ "Tape", "Tube" }, 1);
     satType.setJustificationType (Justification::centred);
     addAndMakeVisible (satType);
@@ -200,7 +241,7 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     addAndMakeVisible (quackMeter);
     addAndMakeVisible (compMeter);
 
-    setSize (1010, 690);
+    setSize (1010, 756);
     startTimerHz (30);
 }
 
@@ -238,6 +279,20 @@ AcousticConditionerEditor::Knob& AcousticConditionerEditor::addKnob (const Strin
     return *raw;
 }
 
+void AcousticConditionerEditor::showSource (int index)
+{
+    static const char* info[] = {
+        "No source correction. Use the controls below as a plain channel strip.",
+        "Under-saddle piezo: adds body, softens the quack and the top-end zing.",
+        "Magnetic soundhole pickup: trims boom and honk, restores string attack and sparkle.",
+        "Condenser ~12\" off the 12th fret: clears room rumble and low-mid mud, eases edge, adds air." };
+    for (int i = 0; i < 4; ++i)
+        sourceButtons[(size_t) i].setToggleState (i == index, dontSendNotification);
+    if (isPositiveAndBelow (index, 4))
+        sourceInfo.setText (info[index], dontSendNotification);
+    voicingSlider.setEnabled (index != 0);
+}
+
 void AcousticConditionerEditor::placeKnob (Knob& k, Rectangle<int> slot)
 {
     k.label.setBounds (slot.removeFromTop (18));
@@ -267,7 +322,7 @@ void AcousticConditionerEditor::paint (Graphics& g)
     g.drawText ("ACOUSTIC CONDITIONER", header.removeFromTop (36).withTrimmedTop (10), Justification::centredLeft);
     g.setColour (ConditionerLook::dim);
     g.setFont (FontOptions (12.0f));
-    g.drawText ("DI-style tone shaping to sit a recorded acoustic guitar in the mix", header, Justification::topLeft);
+    g.drawText ("Tone shaping to sit a DI or mic'd acoustic guitar in the mix", header, Justification::topLeft);
 
     g.setColour (ConditionerLook::accent);
     g.fillRect (20, 60, getWidth() - 40, 1);
@@ -325,7 +380,24 @@ void AcousticConditionerEditor::resized()
         return extra;
     };
 
-    const int row1Y = 76, row2Y = 280, row3Y = 484, rowH = 192;
+    // Source strip under the header
+    {
+        Rectangle<int> strip (16, 74, 978, 56);
+        sections.push_back ({ "", strip });
+        auto r = strip.reduced (14, 0);
+        auto top = r.removeFromTop (34).withTrimmedTop (8);
+        sourceLabel.setBounds (top.removeFromLeft (64));
+        for (auto& b : sourceButtons)
+        {
+            b.setBounds (top.removeFromLeft (128).reduced (3, 0));
+        }
+        top.removeFromLeft (16);
+        voicingSlider.setBounds (top.removeFromRight (170));
+        voicingLabel.setBounds (top.removeFromRight (70));
+        sourceInfo.setBounds (r.withTrimmedLeft (64).withHeight (18));
+    }
+
+    const int row1Y = 142, row2Y = 346, row3Y = 550, rowH = 192;
 
     layoutRow ({ 16, row1Y, 556, rowH }, "INPUT & CLEAN-UP",
                { "input", "polarity", "lowcut", "hicut", "notchfreq", "notchdepth", "notchq" }, 0);
