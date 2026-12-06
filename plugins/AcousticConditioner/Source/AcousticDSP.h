@@ -7,6 +7,8 @@
 //   -> Boom Tamer   (dynamic low-mid cut, level-independent detection)
 //   -> Quack Tamer  (dynamic upper-mid cut for piezo "quack")
 //   -> 5-band EQ (Bass shelf, Low-Mid, sweepable Mid, Presence, Treble shelf) + Air shelf
+//   -> Saturation (Tape or Tube character, auto level)
+//   -> Exciter (high-band harmonic "sparkle" + low-band bass enhancer)
 //   -> Hi Cut (12 dB/oct)
 //   -> One-knob Compressor (soft knee, auto makeup)
 //   -> Blend (dry/wet) -> Output
@@ -110,6 +112,146 @@ struct Biquad
 };
 
 //==============================================================================
+// Soft-clip waveshaper f(x) = tanh(x + bias) - tanh(bias), with first-order
+// antiderivative anti-aliasing (ADAA). ADAA suppresses the aliasing a plain
+// tanh would fold back into the audio band, without oversampling or latency.
+// bias = 0 gives odd harmonics (tape-like); bias > 0 adds even ones (tube-like).
+class AdaaShaper
+{
+public:
+    void reset() { xPrev.fill (0.0); for (auto& f : fPrev) f = F (0.0); }
+
+    void setBias (double b)
+    {
+        if (std::abs (b - bias) < 1.0e-9) return;
+        bias = b; tb = std::tanh (b);
+        for (size_t ch = 0; ch < fPrev.size(); ++ch) fPrev[ch] = F (xPrev[ch]); // keep history consistent
+    }
+
+    inline double process (double x, int ch) noexcept
+    {
+        const double Fx = F (x);
+        const double dx = x - xPrev[(size_t) ch];
+        const double y  = std::abs (dx) > 1.0e-5 ? (Fx - fPrev[(size_t) ch]) / dx
+                                                 : f (0.5 * (x + xPrev[(size_t) ch]));
+        xPrev[(size_t) ch] = x; fPrev[(size_t) ch] = Fx;
+        return y;
+    }
+
+private:
+    static double logCosh (double v) { const double a = std::abs (v); return a + std::log1p (std::exp (-2.0 * a)) - 0.69314718055994531; }
+    double f (double x) const { return std::tanh (x + bias) - tb; }
+    double F (double x) const { return logCosh (x + bias) - x * tb; }
+
+    double bias = 0.0, tb = 0.0;
+    std::array<double, kMaxChannels> xPrev {}, fPrev {};
+};
+
+//==============================================================================
+// Saturation: drive into the shaper, with level compensation so turning it up
+// adds colour and density rather than just volume.
+//   Tape: symmetric clipping + a gentle low "head bump" and soft top.
+//   Tube: asymmetric clipping (2nd harmonic) + a touch of top-end smoothing.
+class Saturator
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; reset(); }
+    void reset() { shaper.reset(); bump.reset(); soften.reset(); }
+
+    void update (double amount, bool tube)
+    {
+        amt = std::clamp (amount, 0.0, 1.0);
+        isTube = tube;
+        drive  = dbToGain (amt * 24.0);
+        makeup = dbToGain (amt * 24.0 * 0.25) / drive;
+        mix    = std::min (1.0, amt * 5.0);          // exact bypass at 0
+        shaper.setBias (tube ? 0.35 : 0.0);
+        bump.setLowShelf (fs, 90.0, tube ? 0.0 : 1.5 * amt);
+        soften.setHighShelf (fs, 9000.0, -(tube ? 1.5 : 1.0) * amt);
+    }
+
+    inline double process (double x, int ch) noexcept
+    {
+        if (mix <= 0.0) return x;
+        double s = shaper.process (x * drive, ch) * makeup;
+        s = soften.process (bump.process (s, ch), ch);
+        return x + (s - x) * mix;
+    }
+
+private:
+    double fs = 48000.0, amt = 0.0, drive = 1.0, makeup = 1.0, mix = 0.0;
+    bool isTube = false;
+    AdaaShaper shaper;
+    Biquad bump, soften;
+};
+
+//==============================================================================
+// Exciter in the spirit of multi-effect "exciter" blocks: makes an acoustic
+// crisp and present without just turning up the treble EQ.
+//   Treble: the band above Tune is driven to generate new upper harmonics,
+//           which are added back (with a little of the band itself).
+//   Bass:   the lows below ~110 Hz are driven to create harmonics in the
+//           150-400 Hz range, so the guitar sounds fuller on small speakers
+//           without adding real sub energy.
+class Exciter
+{
+public:
+    void prepare (double sampleRate) { fs = sampleRate; reset(); }
+    void reset()
+    {
+        for (auto* b : { &hiIn1, &hiIn2, &hiOut, &loIn1, &loIn2, &loOutHp, &loOutLp, &hiShelf, &loShelf }) b->reset();
+        hiShaper.reset(); loShaper.reset();
+    }
+
+    void update (double tuneHz, double trebleAmt, double bassAmt)
+    {
+        treble = std::clamp (trebleAmt, 0.0, 1.0);
+        bass   = std::clamp (bassAmt, 0.0, 1.0);
+        hiIn1.setHighPass (fs, tuneHz, 0.70710678);
+        hiIn2.setHighPass (fs, tuneHz, 0.70710678);
+        hiOut.setHighPass (fs, tuneHz, 0.70710678);
+        loIn1.setLowPass (fs, 110.0, 0.70710678);
+        loIn2.setLowPass (fs, 110.0, 0.70710678);
+        loOutHp.setHighPass (fs, 140.0, 0.70710678);
+        loOutLp.setLowPass (fs, 450.0, 0.70710678);
+        // the "clean" part of each band is a minimum-phase shelf, so it lifts
+        // the original instead of fighting it with filter phase shift
+        hiShelf.setHighShelf (fs, tuneHz, 3.0 * treble);
+        loShelf.setLowShelf (fs, 100.0, 2.5 * bass);
+        hiShaper.setBias (0.25);
+        loShaper.setBias (0.30);
+    }
+
+    inline double process (double x, int ch) noexcept
+    {
+        double out = loShelf.process (hiShelf.process (x, ch), ch);
+
+        if (treble > 0.0005)
+        {
+            const double band = hiIn2.process (hiIn1.process (x, ch), ch);
+            const double k = 10.0;
+            const double harm = hiShaper.process (band * k, ch) / k - band; // distortion products only
+            out += hiOut.process (treble * 2.0 * harm, ch);
+        }
+
+        if (bass > 0.0005)
+        {
+            const double lows = loIn2.process (loIn1.process (x, ch), ch);
+            const double k = 8.0;
+            const double harm = loShaper.process (lows * k, ch) / k - lows;
+            out += bass * loOutLp.process (loOutHp.process (3.0 * harm, ch), ch);
+        }
+
+        return out;
+    }
+
+private:
+    double fs = 48000.0, treble = 0.0, bass = 0.0;
+    Biquad hiIn1, hiIn2, hiOut, loIn1, loIn2, loOutHp, loOutLp, hiShelf, loShelf;
+    AdaaShaper hiShaper, loShaper;
+};
+
+//==============================================================================
 struct Params
 {
     float inputDb      = 0.0f;
@@ -130,6 +272,11 @@ struct Params
     float presenceDb   = 0.0f;     // +-12, peak 3.5 kHz
     float trebleDb     = 0.0f;     // +-12, shelf 8 kHz
     float airDb        = 0.0f;     // 0..+9, shelf 14 kHz
+    float satDrive     = 0.0f;     // 0..1
+    bool  satTube      = false;    // false = Tape, true = Tube
+    float exciteHz     = 4000.0f;  // 1500..10000
+    float exciteTreble = 0.0f;     // 0..1
+    float exciteBass   = 0.0f;     // 0..1
     float hiCutHz      = 20000.0f; // 3000..20000
     float comp         = 0.0f;     // 0..1
     float blend        = 1.0f;     // 0..1
@@ -277,6 +424,8 @@ public:
         boom.prepare (fs);
         quack.prepare (fs);
         comp.prepare (fs);
+        sat.prepare (fs);
+        exciter.prepare (fs);
         smoothCoef = std::exp (-(double) kSubBlock / (0.030 * fs)); // ~30 ms parameter glide
         firstBlock = true;
         reset();
@@ -285,7 +434,7 @@ public:
     void reset()
     {
         for (auto* f : allFilters()) f->reset();
-        boom.reset(); quack.reset(); comp.reset();
+        boom.reset(); quack.reset(); comp.reset(); sat.reset(); exciter.reset();
     }
 
     void setParams (const Params& p) { target = p; }
@@ -340,6 +489,8 @@ public:
                     s = presence.process (s, ch);
                     s = treble.process (s, ch);
                     s = air.process (s, ch);
+                    s = sat.process (s, ch);
+                    s = exciter.process (s, ch);
                     s = hiCut.process (s, ch);
                     x[ch] = s;
                     peak = std::max (peak, std::abs (s));
@@ -365,14 +516,15 @@ private:
     struct Smoothed
     {
         double inputDb, lowCutHz, notchHz, notchDepthDb, notchQ, boomHz, boomAmt, quackHz, quackAmt,
-               bassDb, lowMidDb, midDb, midHz, midQ, presenceDb, trebleDb, airDb, hiCutHz, comp, blend, outputDb;
+               bassDb, lowMidDb, midDb, midHz, midQ, presenceDb, trebleDb, airDb, hiCutHz, comp, blend, outputDb,
+               satDrive, exciteHz, exciteTreble, exciteBass;
     };
 
     static Smoothed fromParams (const Params& p)
     {
         return { p.inputDb, p.lowCutHz, p.notchHz, p.notchDepthDb, p.notchQ, p.boomHz, p.boomAmt, p.quackHz,
                  p.quackAmt, p.bassDb, p.lowMidDb, p.midDb, p.midHz, p.midQ, p.presenceDb, p.trebleDb, p.airDb,
-                 p.hiCutHz, p.comp, p.blend, p.outputDb };
+                 p.hiCutHz, p.comp, p.blend, p.outputDb, p.satDrive, p.exciteHz, p.exciteTreble, p.exciteBass };
     }
 
     void updateSmoothedAndCoefficients()
@@ -397,6 +549,8 @@ private:
             glide (cur.airDb, t.airDb);           glideLog (cur.hiCutHz, t.hiCutHz);
             glide (cur.comp, t.comp);             glide (cur.blend, t.blend);
             glide (cur.outputDb, t.outputDb);
+            glide (cur.satDrive, t.satDrive);     glideLog (cur.exciteHz, t.exciteHz);
+            glide (cur.exciteTreble, t.exciteTreble); glide (cur.exciteBass, t.exciteBass);
         }
 
         // 4th-order Butterworth high-pass = two 2nd-order sections
@@ -411,6 +565,8 @@ private:
         presence.setPeak (fs, 3500.0, 0.9, cur.presenceDb);
         treble.setHighShelf (fs, 8000.0, cur.trebleDb);
         air.setHighShelf (fs, 14000.0, cur.airDb);
+        sat.update (cur.satDrive, target.satTube);
+        exciter.update (cur.exciteHz, cur.exciteTreble, cur.exciteBass);
         if (cur.hiCutHz >= 19900.0) hiCut.set (1, 0, 0, 1, 0, 0); // fully open = transparent
         else                        hiCut.setLowPass (fs, cur.hiCutHz, 0.70710678);
         comp.setAmount (cur.comp);
@@ -429,6 +585,8 @@ private:
     Biquad lowCut1, lowCut2, notch, bass, lowMid, mid, presence, treble, air, hiCut;
     DynamicBand boom, quack;
     OneKnobComp comp;
+    Saturator sat;
+    Exciter exciter;
 };
 
 } // namespace acdsp

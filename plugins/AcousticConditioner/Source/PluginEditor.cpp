@@ -156,6 +156,10 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     addKnob ("presence", "PRESENCE");
     addKnob ("treble", "TREBLE");
     addKnob ("air", "AIR");
+    addKnob ("satdrive", "DRIVE");
+    addKnob ("excfreq", "TUNE");
+    addKnob ("exctreble", "TREBLE");
+    addKnob ("excbass", "BASS");
     addKnob ("comp", "COMP");
     addKnob ("blend", "BLEND");
     addKnob ("output", "OUTPUT");
@@ -168,6 +172,15 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     polarityLabel.setJustificationType (Justification::centred);
     polarityLabel.setFont (FontOptions (11.0f, Font::bold));
     addAndMakeVisible (polarityLabel);
+
+    satType.addItemList ({ "Tape", "Tube" }, 1);
+    satType.setJustificationType (Justification::centred);
+    addAndMakeVisible (satType);
+    satTypeAttachment = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "sattype", satType);
+    satTypeLabel.setText ("CHARACTER", dontSendNotification);
+    satTypeLabel.setJustificationType (Justification::centred);
+    satTypeLabel.setFont (FontOptions (11.0f, Font::bold));
+    addAndMakeVisible (satTypeLabel);
 
     for (int i = 0; i < proc.getNumPrograms(); ++i)
         presetBox.addItem (proc.getProgramName (i), i + 1);
@@ -187,7 +200,7 @@ AcousticConditionerEditor::AcousticConditionerEditor (AcousticConditionerProcess
     addAndMakeVisible (quackMeter);
     addAndMakeVisible (compMeter);
 
-    setSize (1010, 486);
+    setSize (1010, 690);
     startTimerHz (30);
 }
 
@@ -289,13 +302,22 @@ void AcousticConditionerEditor::resized()
         sections.push_back ({ title, area });
         auto inner = area.reduced (pad, 0).withTrimmedTop (34).withHeight (slotH);
         auto extra = inner.removeFromRight (extraRight);
+        // spread knobs a little if the panel has room, then centre the group
+        const int n = (int) ids.size();
+        const int w = jmin (96, jmax (slotW, inner.getWidth() / jmax (1, n)));
+        inner = inner.withSizeKeepingCentre (w * n, inner.getHeight());
         for (auto* id : ids)
         {
-            auto slot = inner.removeFromLeft (slotW);
+            auto slot = inner.removeFromLeft (w);
             if (String (id) == "polarity")
             {
                 polarityLabel.setBounds (slot.removeFromTop (18));
                 polarity.setBounds (slot.withSizeKeepingCentre (68, 28).translated (0, -10));
+            }
+            else if (String (id) == "sattype")
+            {
+                satTypeLabel.setBounds (slot.removeFromTop (18));
+                satType.setBounds (slot.withSizeKeepingCentre (70, 26).translated (0, -10));
             }
             else
                 placeKnob (*byId[id], slot);
@@ -303,7 +325,7 @@ void AcousticConditionerEditor::resized()
         return extra;
     };
 
-    const int row1Y = 76, row2Y = 280, rowH = 192;
+    const int row1Y = 76, row2Y = 280, row3Y = 484, rowH = 192;
 
     layoutRow ({ 16, row1Y, 556, rowH }, "INPUT & CLEAN-UP",
                { "input", "polarity", "lowcut", "hicut", "notchfreq", "notchdepth", "notchq" }, 0);
@@ -314,10 +336,13 @@ void AcousticConditionerEditor::resized()
     boomMeter.setBounds (tamerMeters.removeFromLeft (41));
     quackMeter.setBounds (tamerMeters.removeFromLeft (41));
 
-    layoutRow ({ 16, row2Y, 640, rowH }, "EQ",
+    layoutRow ({ 16, row2Y, 978, rowH }, "EQ",
                { "bass", "lowmid", "mid", "midfreq", "midq", "presence", "treble", "air" }, 0);
 
-    auto compArea = layoutRow ({ 668, row2Y, 326, rowH }, "DYNAMICS & OUTPUT",
+    layoutRow ({ 16, row3Y, 230, rowH }, "SATURATION", { "satdrive", "sattype" }, 0);
+    layoutRow ({ 258, row3Y, 320, rowH }, "EXCITER", { "excfreq", "exctreble", "excbass" }, 0);
+
+    auto compArea = layoutRow ({ 590, row3Y, 404, rowH }, "DYNAMICS & OUTPUT",
                                { "comp", "blend", "output" }, 70);
     compMeter.setBounds (compArea.withHeight (rowH - 46).withSizeKeepingCentre (40, rowH - 46));
 }

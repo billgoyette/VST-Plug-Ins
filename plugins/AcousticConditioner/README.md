@@ -13,7 +13,7 @@ so an XY pair keeps its image.
 
 ## Signal flow
 
-Input → Polarity → Low Cut → Notch → Boom Tamer → Quack Tamer → EQ → Hi Cut → Compressor → Blend → Output
+Input → Polarity → Low Cut → Notch → Boom Tamer → Quack Tamer → EQ → Saturation → Exciter → Hi Cut → Compressor → Blend → Output
 
 ## Controls
 
@@ -37,6 +37,23 @@ Input → Polarity → Low Cut → Notch → Boom Tamer → Quack Tamer → EQ �
 **EQ**: Bass (shelf 100 Hz), Low-Mid (250 Hz), Mid (sweepable 200 Hz–5 kHz with Q),
 Presence (3.5 kHz), Treble (shelf 8 kHz), Air (shelf 14 kHz, boost only). ±12 dB.
 
+**Saturation**
+- **Drive**: adds harmonic colour and density. Output level is compensated, so it stays
+  roughly level as you turn it up. 15–30% is subtle glue; past 50% is obvious grit.
+- **Character**
+  - *Tape*: symmetric (odd-harmonic) saturation with a small low "head bump" and soft top.
+  - *Tube*: asymmetric saturation that adds the warm 2nd harmonic, with a slightly smoother top.
+
+**Exciter** (like the exciter block on multi-effects units)
+- **Tune**: where the treble excitement starts (1.5–10 kHz). Lower = more presence/bite,
+  higher = more shimmer and air.
+- **Treble**: generates new upper harmonics above Tune and gently lifts that range.
+  Makes a dull or piezo-flat guitar crisp without the harshness of a big treble EQ boost.
+- **Bass**: creates harmonics from the lows (below ~110 Hz) so the guitar sounds full on small
+  speakers without adding real low-end mud to the mix.
+
+Both stages use anti-aliased waveshaping and add no latency.
+
 **Dynamics & Output**
 - **Comp**: one-knob compressor. Turning up lowers the threshold and raises the ratio
   (1.5:1 to 4:1) with automatic makeup gain.
@@ -49,7 +66,7 @@ Double-click any knob to reset it.
 
 Init (Flat) · Piezo DI - Mix Ready · Strummed Rhythm Bed · Fingerpicked Feature ·
 Mic'd Dreadnought - Tame Boom · Singer-Songwriter Upfront · Live - Feedback Fighter ·
-Lap Steel / Resonator Smooth
+Lap Steel / Resonator Smooth · Vintage Tube Warmth · Studio Sheen (Tape + Exciter)
 
 They are starting points. Every guitar and pickup is different, so adjust Boom/Quack Freq by ear.
 
@@ -59,5 +76,6 @@ They are starting points. Every guitar and pickup is different, so adjust Boom/Q
 2. Low-Mid down 2–4 dB.
 3. Boom Tamer ~40%, sweep Boom Freq to where the boomy notes live.
 4. If it's a piezo: Quack Tamer ~50%, Hi Cut ~12–14 kHz.
-5. Presence +2, Air +2–3 for sparkle that cuts through.
-6. Comp ~40–50% for an even strum.
+5. Presence +2, Air +2–3, or Exciter Treble 30–50% (Tune ~4–5 kHz) for sparkle that cuts through.
+6. A little Saturation (Tape ~20%) to glue it together.
+7. Comp ~40–50% for an even strum.

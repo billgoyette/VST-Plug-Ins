@@ -64,6 +64,10 @@ private:
     juce::Label polarityLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> polarityAttachment;
 
+    juce::ComboBox satType;
+    juce::Label satTypeLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> satTypeAttachment;
+
     juce::ComboBox presetBox;
     juce::Label presetLabel;
 

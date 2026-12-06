@@ -45,7 +45,8 @@ private:
         float get() const { return v->load(); }
     };
     P input, invert, lowCut, notchFreq, notchDepth, notchQ, boomFreq, boomAmt, quackFreq, quackAmt,
-      bass, lowMid, mid, midFreq, midQ, presence, treble, air, hiCut, comp, blend, output;
+      bass, lowMid, mid, midFreq, midQ, presence, treble, air, hiCut, comp, blend, output,
+      satDrive, satType, exciteFreq, exciteTreble, exciteBass;
 
     int currentProgram = 0;
 

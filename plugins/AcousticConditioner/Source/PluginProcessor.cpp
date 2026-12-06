@@ -35,11 +35,13 @@ const std::vector<Preset>& presets()
         { "Piezo DI - Mix Ready",
           { { "lowcut", 80 }, { "boomfreq", 160 }, { "boomamt", 0.4f }, { "quackfreq", 1200 }, { "quackamt", 0.6f },
             { "bass", -2 }, { "lowmid", -2 }, { "mid", -3 }, { "midfreq", 1000 }, { "midq", 1.2f },
-            { "presence", 2 }, { "treble", 1 }, { "air", 3 }, { "hicut", 14000 }, { "comp", 0.4f } } },
+            { "presence", 2 }, { "treble", 1 }, { "air", 3 }, { "hicut", 14000 }, { "comp", 0.4f },
+            { "satdrive", 0.2f }, { "sattype", 1 } } },
         { "Strummed Rhythm Bed",
           { { "lowcut", 120 }, { "boomfreq", 180 }, { "boomamt", 0.5f }, { "quackfreq", 1300 }, { "quackamt", 0.3f },
             { "bass", -3 }, { "lowmid", -4 }, { "mid", -1 }, { "midfreq", 600 },
-            { "presence", 2 }, { "treble", 2 }, { "air", 3 }, { "hicut", 16000 }, { "comp", 0.55f } } },
+            { "presence", 2 }, { "treble", 2 }, { "air", 3 }, { "hicut", 16000 }, { "comp", 0.55f },
+            { "excfreq", 5000 }, { "exctreble", 0.35f } } },
         { "Fingerpicked Feature",
           { { "lowcut", 60 }, { "boomfreq", 140 }, { "boomamt", 0.3f }, { "quackamt", 0.2f },
             { "bass", 1 }, { "lowmid", -1 }, { "presence", 1.5f }, { "treble", 1 }, { "air", 2 }, { "comp", 0.3f } } },
@@ -49,7 +51,8 @@ const std::vector<Preset>& presets()
             { "presence", 1.5f }, { "air", 2 }, { "comp", 0.35f } } },
         { "Singer-Songwriter Upfront",
           { { "lowcut", 70 }, { "boomamt", 0.35f }, { "quackamt", 0.3f },
-            { "lowmid", -2 }, { "mid", -2 }, { "midfreq", 500 }, { "presence", 3 }, { "air", 3 }, { "comp", 0.45f } } },
+            { "lowmid", -2 }, { "mid", -2 }, { "midfreq", 500 }, { "presence", 3 }, { "air", 3 }, { "comp", 0.45f },
+            { "satdrive", 0.25f }, { "excfreq", 4000 }, { "exctreble", 0.3f }, { "excbass", 0.2f } } },
         { "Live - Feedback Fighter",
           { { "lowcut", 100 }, { "notchfreq", 110 }, { "notchdepth", 12 }, { "notchq", 8 },
             { "boomamt", 0.5f }, { "quackamt", 0.4f }, { "lowmid", -2 }, { "presence", 1 },
@@ -57,7 +60,15 @@ const std::vector<Preset>& presets()
         { "Lap Steel / Resonator Smooth",
           { { "lowcut", 90 }, { "quackfreq", 1800 }, { "quackamt", 0.5f },
             { "lowmid", -2 }, { "mid", -2 }, { "midfreq", 2200 }, { "midq", 1.5f },
-            { "presence", -1 }, { "hicut", 11000 }, { "comp", 0.35f } } },
+            { "presence", -1 }, { "hicut", 11000 }, { "comp", 0.35f }, { "satdrive", 0.3f }, { "sattype", 1 } } },
+        { "Vintage Tube Warmth",
+          { { "lowcut", 70 }, { "boomamt", 0.3f }, { "quackamt", 0.4f }, { "lowmid", -1 },
+            { "treble", -1.5f }, { "hicut", 13000 }, { "satdrive", 0.45f }, { "sattype", 1 },
+            { "excbass", 0.25f }, { "comp", 0.4f } } },
+        { "Studio Sheen (Tape + Exciter)",
+          { { "lowcut", 90 }, { "boomamt", 0.35f }, { "quackamt", 0.3f }, { "lowmid", -2 }, { "presence", 1 },
+            { "satdrive", 0.25f }, { "sattype", 0 }, { "excfreq", 4500 }, { "exctreble", 0.5f },
+            { "excbass", 0.15f }, { "comp", 0.4f } } },
     };
     return list;
 }
@@ -95,6 +106,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout AcousticConditionerProcessor
     add ("presence",   "Presence",     FRange (-12.0f, 12.0f, 0.1f),             0.0f, fmtDb, "dB");
     add ("treble",     "Treble",       FRange (-12.0f, 12.0f, 0.1f),             0.0f, fmtDb, "dB");
     add ("air",        "Air",          FRange (0.0f, 9.0f, 0.1f),                0.0f, fmtDb, "dB");
+    add ("satdrive",   "Saturation",   FRange (0.0f, 1.0f, 0.01f),             0.0f, fmtPct);
+    ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "sattype", 1 }, "Saturation Type",
+                                                          StringArray { "Tape", "Tube" }, 0));
+    add ("excfreq",    "Exciter Tune", freqRange (1500.0f, 10000.0f, 4000.0f), 4000.0f, fmtHz, "Hz");
+    add ("exctreble",  "Exciter Treble", FRange (0.0f, 1.0f, 0.01f),           0.0f, fmtPct);
+    add ("excbass",    "Exciter Bass", FRange (0.0f, 1.0f, 0.01f),             0.0f, fmtPct);
     add ("hicut",      "Hi Cut",       freqRange (3000.0f, 20000.0f, 9000.0f), 20000.0f,
          [] (float v, int i) { return v >= 19900.0f ? juce::String ("Off") : fmtHz (v, i); }, "Hz");
     add ("comp",       "Compressor",   FRange (0.0f, 1.0f, 0.01f),               0.0f, fmtPct);
@@ -124,6 +141,8 @@ AcousticConditionerProcessor::AcousticConditionerProcessor()
     bind (presence, "presence"); bind (treble, "treble");     bind (air, "air");
     bind (hiCut, "hicut");       bind (comp, "comp");         bind (blend, "blend");
     bind (output, "output");
+    bind (satDrive, "satdrive"); bind (satType, "sattype");
+    bind (exciteFreq, "excfreq"); bind (exciteTreble, "exctreble"); bind (exciteBass, "excbass");
 }
 
 bool AcousticConditionerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -167,6 +186,11 @@ void AcousticConditionerProcessor::processBlock (juce::AudioBuffer<float>& buffe
     p.presenceDb   = presence.get();
     p.trebleDb     = treble.get();
     p.airDb        = air.get();
+    p.satDrive     = satDrive.get();
+    p.satTube      = satType.get() > 0.5f;
+    p.exciteHz     = exciteFreq.get();
+    p.exciteTreble = exciteTreble.get();
+    p.exciteBass   = exciteBass.get();
     p.hiCutHz      = hiCut.get();
     p.comp         = comp.get();
     p.blend        = blend.get();
