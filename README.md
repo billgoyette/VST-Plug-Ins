@@ -7,6 +7,7 @@ Each plug-in lives in its own folder under `plugins/`, and one shared build make
 |---|---|
 | [Acoustic Conditioner](plugins/AcousticConditioner) | Tone shaping for DI (piezo or magnetic) or condenser-mic'd acoustic guitar, with Auto Learn, source voicing, tamers, EQ, saturation, exciter and compression |
 | [Cross Delay](plugins/CrossDelay) | Tempo-synced stereo dual delay with cross-feedback, modulation, dirt and damping |
+| [Eight Line Delay](plugins/EightLineDelay) | Eight-band multi-tap delay (UD-Stomp-style grouped, series and parallel lines) with rhythmic presets and a rhythm display |
 
 ## Getting the plug-ins (no compiler needed)
 
@@ -14,7 +15,7 @@ Every push to `main` builds the Windows VST3s on GitHub.
 
 1. Open the **Actions** tab, click the latest green **Build plug-ins** run.
 2. Under **Artifacts**, download **VST3-Windows** and unzip it.
-3. Copy each `.vst3` folder (e.g. `Acoustic Conditioner.vst3`, `Cross Delay.vst3`) into
+3. Copy each `.vst3` folder (e.g. `Acoustic Conditioner.vst3`, `Cross Delay.vst3`, `Eight Line Delay.vst3`) into
    `C:\Program Files\Common Files\VST3\`.
 4. In Fender Studio Pro, rescan plug-ins. It shows up under the vendor **Bill Goyette**.
 
