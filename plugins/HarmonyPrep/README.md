@@ -49,6 +49,40 @@ The captured and prepped audio are saved with the session, in a cache folder
 (`%APPDATA%\Harmony Prep\Cache` on Windows). **CLEAR** removes this plug-in's
 copy.
 
+## Presets
+
+The **PRESET** menu has harmony styles to try quickly. If audio has been
+captured, picking a preset processes again straight away, so you can step
+through them and listen. Every preset starts from the defaults and changes only
+what makes it different. Presets leave **Key**, **Scale**, **Note Snap** and
+**Variation** alone, because those belong to the song and the track.
+
+| Preset | What it's for |
+|---|---|
+| Natural Backing (default) | The settings chosen by ear: about ±15 ms, slightly late, 70% vibrato |
+| Tight - Double-Track Stack | Stacks and doubles that should almost lock: ±5 ms, little drift, less vibrato, quicker glides |
+| Tight - Pop Harmony | Polished pop harmony: tight, slightly behind |
+| Tight - Locked to Lead | As close to the lead as possible while still sounding sung |
+| Loose - Relaxed Backing | A bit freer than the default |
+| Loose - Live Band | Like singers around a mic: ±25 ms, more drift and jitter |
+| Loose - Gang Vocal | Very loose and wide: big drift, full vibrato, more air |
+| Feel - Laid-Back Country | Clearly behind the beat (+14 ms), gentle glides |
+| Feel - Pushed Rock | Slightly ahead of the beat, tighter vibrato, quieter breaths |
+| Feel - Smooth Ballad | Long legato glides, more vibrato, extra smoothing |
+| Tone - Straight Tone (little vibrato) | Steady, choir-like notes (25% vibrato) |
+| Tone - Breathy & Soft | More air in the vowels, breaths only slightly down |
+| Tone - Extra Human (least robotic) | Most air, jitter and shimmer, plus 20% of the original blended in |
+| Tone - Keep Harmony's Own Voice | Uses the harmony's own tone (Source: Own) |
+| Part - High Harmony (above lead) | More formant lift and air for parts well above the lead |
+| Part - Low Harmony (below lead) | Less formant lift, less vibrato, quieter breaths for parts below the lead |
+| Fix - Problem Track (max cleanup) | Strongest dip control and smoothing, for tracks with bad artifacts |
+| Subtle - Light Touch | Minimal change: tight timing, the lead's full vibrato, gentle cleanup |
+
+**Trying ideas in bulk:** put the same preset on each harmony track, but give
+each track its own **Variation** (click **NEW**). Then the random timing and
+drift differ between the parts. If a part sounds too close to another one,
+pick a new Variation; if the style is wrong, change the preset.
+
 ## Controls
 
 The defaults are the settings that were chosen by ear on real Melodyne harmonies.

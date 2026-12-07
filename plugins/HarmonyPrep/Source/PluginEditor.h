@@ -52,7 +52,8 @@ private:
     std::map<juce::String, std::unique_ptr<Widget>> widgets;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;
 
-    juce::ComboBox snapBox, keyBox, scaleBox, sourceBox;
+    juce::ComboBox snapBox, keyBox, scaleBox, sourceBox, presetBox;
+    juce::Label presetLabel;
     juce::TextButton newVariation { "NEW" };
 
     juce::TextButton captureBtn { "CAPTURE" }, processBtn { "PROCESS" }, cancelBtn { "CANCEL" },

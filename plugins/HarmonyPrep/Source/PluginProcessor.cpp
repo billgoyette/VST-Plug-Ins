@@ -26,6 +26,42 @@ juce::String fmtFormant (float v, int) { return juce::String (v * 100.0f, 2) + "
 
 constexpr double kMaxCaptureSeconds = 600.0; // 10 minutes
 
+// ---- Presets -------------------------------------------------------------
+// Each preset starts from the defaults (the settings chosen by ear) and changes
+// only what makes it different. Key, Scale, Note Snap and Variation are left as
+// they are: they belong to the song / the track, not to the harmony style.
+struct Preset { const char* name; std::vector<std::pair<const char*, float>> values; };
+
+const std::vector<Preset>& presets()
+{
+    static const std::vector<Preset> list {
+        { "Natural Backing (default)", {} },
+        { "Tight - Double-Track Stack",   { { "looseness", 3.0f }, { "push", 2.0f }, { "drift", 1.5f }, { "vibrato", 0.5f }, { "transition", 50.0f }, { "jitter", 4.0f }, { "shimmer", 0.3f } } },
+        { "Tight - Pop Harmony",          { { "looseness", 4.5f }, { "push", 3.0f }, { "drift", 2.0f }, { "vibrato", 0.6f }, { "transition", 55.0f } } },
+        { "Tight - Locked to Lead",       { { "looseness", 1.5f }, { "push", 0.0f }, { "drift", 1.0f }, { "vibrato", 0.8f }, { "transition", 60.0f }, { "jitter", 3.0f }, { "shimmer", 0.25f } } },
+        { "Loose - Relaxed Backing",      { { "looseness", 11.0f }, { "push", 8.0f }, { "drift", 4.5f }, { "vibrato", 0.8f }, { "transition", 85.0f } } },
+        { "Loose - Live Band",            { { "looseness", 14.0f }, { "push", 10.0f }, { "drift", 6.0f }, { "vibrato", 0.85f }, { "transition", 90.0f }, { "jitter", 7.0f }, { "shimmer", 0.5f } } },
+        { "Loose - Gang Vocal",           { { "looseness", 18.0f }, { "push", 12.0f }, { "drift", 9.0f }, { "vibrato", 1.0f }, { "transition", 110.0f }, { "jitter", 9.0f }, { "shimmer", 0.7f }, { "air", 0.9f } } },
+        { "Feel - Laid-Back Country",     { { "looseness", 10.0f }, { "push", 14.0f }, { "drift", 4.0f }, { "vibrato", 0.8f }, { "transition", 85.0f } } },
+        { "Feel - Pushed Rock",           { { "looseness", 7.0f }, { "push", -4.0f }, { "drift", 3.0f }, { "vibrato", 0.55f }, { "transition", 55.0f }, { "breath", -10.0f } } },
+        { "Feel - Smooth Ballad",         { { "looseness", 9.0f }, { "push", 8.0f }, { "drift", 3.5f }, { "vibrato", 0.9f }, { "transition", 130.0f }, { "dips", 1.0f }, { "smoothing", 1.2f } } },
+        { "Tone - Straight Tone (little vibrato)", { { "looseness", 6.0f }, { "push", 4.0f }, { "drift", 1.5f }, { "vibrato", 0.25f } } },
+        { "Tone - Breathy & Soft",        { { "air", 1.0f }, { "breath", -4.0f }, { "smoothing", 1.2f }, { "shimmer", 0.5f } } },
+        { "Tone - Extra Human (least robotic)", { { "air", 1.0f }, { "jitter", 9.0f }, { "shimmer", 0.6f }, { "blend", 0.2f } } },
+        { "Tone - Keep Harmony's Own Voice", { { "source", 1.0f } } },
+        { "Part - High Harmony (above lead)", { { "formant", 0.008f }, { "air", 0.85f }, { "vibrato", 0.65f } } },
+        { "Part - Low Harmony (below lead)",  { { "formant", 0.005f }, { "vibrato", 0.6f }, { "breath", -10.0f } } },
+        { "Fix - Problem Track (max cleanup)", { { "dips", 1.0f }, { "smoothing", 1.4f }, { "transition", 85.0f }, { "vibrato", 0.6f } } },
+        { "Subtle - Light Touch",         { { "looseness", 3.0f }, { "push", 2.0f }, { "drift", 1.0f }, { "vibrato", 1.0f }, { "jitter", 3.0f }, { "shimmer", 0.2f }, { "dips", 3.0f }, { "breath", -4.0f } } },
+    };
+    return list;
+}
+
+bool presetKeeps (const juce::String& id)
+{
+    return id == "keyroot" || id == "scale" || id == "snap" || id == "variation" || id == "output" || id == "monitor";
+}
+
 // Parameters that only affect playback, not the render.
 bool isLiveParam (const juce::String& id) { return id == "output" || id == "monitor"; }
 
@@ -504,6 +540,35 @@ juce::String HarmonyPrepProcessor::getStatusText() const { const juce::ScopedLoc
 juce::String HarmonyPrepProcessor::getKeyText() const    { const juce::ScopedLock tl (textLock); return keyText; }
 
 //==============================================================================
+int HarmonyPrepProcessor::getNumPrograms() { return (int) presets().size(); }
+
+const juce::String HarmonyPrepProcessor::getProgramName (int index)
+{
+    return juce::isPositiveAndBelow (index, getNumPrograms()) ? juce::String (presets()[(size_t) index].name) : juce::String();
+}
+
+void HarmonyPrepProcessor::setCurrentProgram (int index)
+{
+    if (! juce::isPositiveAndBelow (index, getNumPrograms())) return;
+    currentProgram = index;
+    const auto& pr = presets()[(size_t) index];
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+        {
+            if (presetKeeps (rp->paramID)) continue;
+            float target = rp->getDefaultValue();
+            for (const auto& [id, v] : pr.values)
+                if (rp->paramID == id) target = rp->convertTo0to1 (v);
+            if (std::abs (rp->getValue() - target) > 1.0e-6f)
+            {
+                rp->beginChangeGesture();
+                rp->setValueNotifyingHost (target);
+                rp->endChangeGesture();
+            }
+        }
+}
+
+//==============================================================================
 juce::File HarmonyPrepProcessor::cacheDir() const
 {
     const juce::ScopedLock tl (textLock);
@@ -592,6 +657,7 @@ void HarmonyPrepProcessor::getStateInformation (juce::MemoryBlock& destData)
         const juce::ScopedLock tl (textLock);
         state.setProperty ("instance", instanceId, nullptr);
     }
+    state.setProperty ("program", currentProgram, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -603,6 +669,7 @@ void HarmonyPrepProcessor::setStateInformation (const void* data, int sizeInByte
         {
             auto tree = juce::ValueTree::fromXml (*xml);
             const auto id = tree.getProperty ("instance").toString();
+            currentProgram = juce::jlimit (0, getNumPrograms() - 1, (int) tree.getProperty ("program", 0));
             apvts.replaceState (tree);
             settingsDirty = false;
             if (id.isNotEmpty() && id != instanceId && ! worker->isThreadRunning())

@@ -159,6 +159,26 @@ HarmonyPrepEditor::HarmonyPrepEditor (HarmonyPrepProcessor& p)
     addAndMakeVisible (dirtyLabel);
     addAndMakeVisible (progressBar);
 
+    // ---- Presets: picking one re-processes straight away (when something is captured)
+    for (int i = 0; i < proc.getNumPrograms(); ++i)
+        presetBox.addItem (proc.getProgramName (i), i + 1);
+    presetBox.setSelectedId (proc.getCurrentProgram() + 1, dontSendNotification);
+    presetBox.setTooltip ("Harmony styles to try. Picking one processes again right away; your Key, Note Snap and Variation stay as they are.");
+    presetBox.onChange = [this]
+    {
+        const int idx = presetBox.getSelectedId() - 1;
+        if (idx < 0) return;
+        proc.setCurrentProgram (idx);
+        if (proc.getCapturedSeconds() > 0.0 && proc.getStage() != HarmonyPrepProcessor::Stage::Processing
+            && ! proc.isCaptureArmed())
+            proc.startProcessing();
+    };
+    addAndMakeVisible (presetBox);
+    presetLabel.setText ("PRESET", dontSendNotification);
+    presetLabel.setFont (FontOptions (11.0f, Font::bold));
+    presetLabel.setJustificationType (Justification::centredRight);
+    addAndMakeVisible (presetLabel);
+
     setSize (1060, 760);
     startTimerHz (20);
     timerCallback();
@@ -256,6 +276,9 @@ void HarmonyPrepEditor::timerCallback()
     keyLabel.setText (key.isNotEmpty() ? "KEY  " + key : String(), dontSendNotification);
     dirtyLabel.setText (proc.settingsChangedSinceRender() ? "Settings changed: press PROCESS" : String(), dontSendNotification);
 
+    const int pid = proc.getCurrentProgram() + 1;
+    if (presetBox.getSelectedId() != pid) presetBox.setSelectedId (pid, dontSendNotification);
+
     // input lamps
     shownLead = jmax (proc.leadLevel.exchange (0.0f), shownLead * 0.85f);
     shownHarm = jmax (proc.harmLevel.exchange (0.0f), shownHarm * 0.85f);
@@ -308,6 +331,12 @@ void HarmonyPrepEditor::resized()
     sections.clear();
     constexpr int slotH = 112, pad = 12;
     const int fullW = getWidth() - 32;
+
+    {
+        auto hr = Rectangle<int> (getWidth() - 400, 16, 380, 28);
+        presetBox.setBounds (hr.removeFromRight (310));
+        presetLabel.setBounds (hr.withTrimmedRight (8));
+    }
 
     // ---- workflow panel
     {
