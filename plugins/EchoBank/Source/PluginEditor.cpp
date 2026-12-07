@@ -77,7 +77,8 @@ EchoBankEditor::EchoBankEditor (EchoBankProcessor& p) : AudioProcessorEditor (&p
     setLookAndFeel (&look);
 
     auto* modelParam = proc.apvts.getParameter ("model");
-    modelAtt = std::make_unique<ParameterAttachment> (*modelParam, [this] (float) { refreshModel(); });
+    // use the value handed to the callback: the stored parameter may not be updated yet
+    modelAtt = std::make_unique<ParameterAttachment> (*modelParam, [this] (float v) { refreshModel (roundToInt (v)); });
     auto setModel = [this] (int idx) { if (modelAtt) modelAtt->setValueAsCompleteGesture ((float) idx); };
 
     for (auto* b : { &mk2Button, &legacyButton })
@@ -85,25 +86,13 @@ EchoBankEditor::EchoBankEditor (EchoBankProcessor& p) : AudioProcessorEditor (&p
         b->setColour (TextButton::buttonOnColourId, BankLook::accent);
         addAndMakeVisible (*b);
     }
-    mk2Button.onClick = [this, setModel]
-    {
-        const int m = roundToInt (proc.apvts.getRawParameterValue ("model")->load());
-        if (m >= 15) setModel (m - 15);
-    };
-    legacyButton.onClick = [this, setModel]
-    {
-        const int m = roundToInt (proc.apvts.getRawParameterValue ("model")->load());
-        if (m < 15) setModel (m + 15);
-    };
+    mk2Button.onClick = [this, setModel] { if (shownModel >= 15) setModel (shownModel - 15); };
+    legacyButton.onClick = [this, setModel] { if (shownModel >= 0 && shownModel < 15) setModel (shownModel + 15); };
     for (int i = 0; i < 15; ++i)
     {
         auto& b = modelButtons[(size_t) i];
         b.setColour (TextButton::buttonOnColourId, BankLook::accent);
-        b.onClick = [this, i, setModel]
-        {
-            const int m = roundToInt (proc.apvts.getRawParameterValue ("model")->load());
-            setModel ((m >= 15 ? 15 : 0) + i);
-        };
+        b.onClick = [this, i, setModel] { setModel ((shownModel >= 15 ? 15 : 0) + i); };
         addAndMakeVisible (b);
     }
 
@@ -170,7 +159,7 @@ EchoBankEditor::EchoBankEditor (EchoBankProcessor& p) : AudioProcessorEditor (&p
     addAndMakeVisible (presetLabel);
 
     setSize (980, 720);
-    refreshModel();
+    refreshModel (roundToInt (proc.apvts.getRawParameterValue ("model")->load()));
     startTimerHz (20);
     timerCallback();
 }
@@ -205,9 +194,9 @@ void EchoBankEditor::placeKnob (Knob& k, Rectangle<int> slot)
     k.slider.setBounds (slot.reduced (8, 0));
 }
 
-void EchoBankEditor::refreshModel()
+void EchoBankEditor::refreshModel (int model)
 {
-    const int m = jlimit (0, ebk::kNumModels - 1, roundToInt (proc.apvts.getRawParameterValue ("model")->load()));
+    const int m = jlimit (0, ebk::kNumModels - 1, model);
     shownModel = m;
     const bool legacy = m >= 15;
     mk2Button.setToggleState (! legacy, dontSendNotification);

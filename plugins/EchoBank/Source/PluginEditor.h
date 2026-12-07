@@ -23,7 +23,7 @@ public:
 
 private:
     void timerCallback() override;
-    void refreshModel();
+    void refreshModel (int model);
 
     struct Knob
     {
