@@ -101,7 +101,14 @@ EchoBankEditor::EchoBankEditor (EchoBankProcessor& p) : AudioProcessorEditor (&p
     setupKnob (tweak, "tweak", "TWEAK", BankLook::accent);
     setupKnob (tweez, "tweez", "TWEEZ", BankLook::accent);
     setupKnob (mix, "mix", "MIX", BankLook::accent);
-    tweak.slider.textFromValueFunction = [this] (double v) { return String (ebk::tweakText (shownModel, true, v, 0)); };
+    tweak.slider.textFromValueFunction = [this] (double v)
+    {
+        auto params = proc.buildParams();
+        params.model = shownModel;
+        params.tweak = (float) v;
+        const double second = (params.sync && ebk::hasSecondTime (shownModel)) ? proc.dsp.secondMs (params) : 0.0;
+        return String (ebk::tweakText (shownModel, true, v, second));
+    };
     tweez.slider.textFromValueFunction = [this] (double v) { return String (ebk::tweakText (shownModel, false, v, 0)); };
 
     syncButton.setClickingTogglesState (true);
@@ -225,6 +232,14 @@ void EchoBankEditor::timerCallback()
     subdivBox.setEnabled (synced);
     subdivBox.setAlpha (synced ? 1.0f : 0.4f);
     time.slider.setEnabled (! synced);
+
+    // the second-time read-out depends on Sync and tempo too
+    const bool secSync = synced && ebk::hasSecondTime (shownModel);
+    const String twLabel = secSync ? (shownModel == ebk::CrissCross ? "B TIME (SYNC)" : "RIGHT TIME (SYNC)")
+                                   : String (ebk::modelInfo (shownModel).tweak);
+    if (tweak.label.getText() != twLabel) tweak.label.setText (twLabel, dontSendNotification);
+    const double bpmNow = proc.hostBpm.load();
+    if (synced != lastSynced || std::abs (bpmNow - lastBpm) > 0.01) { tweak.slider.updateText(); lastSynced = synced; lastBpm = bpmNow; }
 
     const double ms = proc.dsp.effectiveMs (p);
     String t = ms >= 1000 ? String (ms / 1000.0, 2) + " s" : String (ms, ms < 100 ? 1 : 0) + " ms";

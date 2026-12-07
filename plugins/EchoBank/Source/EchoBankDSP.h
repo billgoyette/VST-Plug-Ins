@@ -69,6 +69,21 @@ inline double subdivBeats (int i)
     return b[std::clamp (i, 0, kNumSubdivs - 1)];
 }
 
+// Second delay time (Criss-Cross B, Dual Delay right, Stereo right) when synced
+constexpr int kNumSecondDivs = 11;
+inline const char* secondDivName (int i)
+{
+    static const char* n[kNumSecondDivs] = { "1/16", "1/16.", "1/8T", "1/8", "1/8.", "1/4T", "1/4", "1/4.", "1/2T", "1/2", "1/2." };
+    return n[std::clamp (i, 0, kNumSecondDivs - 1)];
+}
+inline double secondDivBeats (int i)
+{
+    static const double b[kNumSecondDivs] = { 0.25, 0.375, 1 / 3.0, 0.5, 0.75, 2 / 3.0, 1.0, 1.5, 4 / 3.0, 2.0, 3.0 };
+    return b[std::clamp (i, 0, kNumSecondDivs - 1)];
+}
+inline int secondDivIndex (double tweak) { return std::clamp ((int) (tweak * kNumSecondDivs), 0, kNumSecondDivs - 1); }
+inline bool hasSecondTime (int m);
+
 enum Routing { RevPre = 0, RevParallel = 1, RevPost = 2 };
 
 struct Params
@@ -164,6 +179,18 @@ public:
 
     std::atomic<float> currentMs { 0.0f };
 
+    // Second delay time (ms) for Criss-Cross / Dual Delay / Stereo.
+    // With Sync on, Tweak selects a note value; otherwise ms (or % of Time for Stereo).
+    double secondMs (const Params& p) const
+    {
+        const double tw = std::clamp ((double) p.tweak, 0.0, 1.0);
+        double ms;
+        if (p.sync) ms = secondDivBeats (secondDivIndex (tw)) * 60000.0 / bpm;
+        else if (p.model == Stereo) ms = effectiveMs (p) * (0.05 + 1.95 * tw);
+        else ms = 20.0 + tw * 1980.0;
+        return std::clamp (ms, 20.0, 4400.0);
+    }
+
     // Time actually used (ms) for the current model.
     double effectiveMs (const Params& p) const
     {
@@ -244,8 +271,7 @@ public:
         driveNow = drive;
 
         // model specifics
-        const double tB = std::max (2.0, (m == CrissCross ? 20 + tw * 1980 : m == DualDelay ? 20 + tw * 1980 :
-                                          m == Stereo ? tMs * (0.05 + 1.95 * tw) : tMs) * fs / 1000.0);
+        const double tB = std::max (2.0, (hasSecondTime (m) ? secondMs (p) : tMs) * fs / 1000.0);
         const double fbR = (m == DualDelay || m == Stereo) ? std::min (1.02, tz * 1.02) : fb;
         const double cross = m == CrissCross ? tz : 0.0;
         const double pingOff = m == PingPong ? (tw - 0.5) * 0.5 : 0.0;     // +-25 % time offset on the right
@@ -583,14 +609,19 @@ private:
 
 namespace ebk
 {
+inline bool hasSecondTime (int m) { return m == CrissCross || m == DualDelay || m == Stereo; }
+
 // Read-outs for the Tweak / Tweez knobs, per model (used by the editor).
-inline std::string tweakText (int m, bool isTweak, double v, double timeMs)
+// secondMs: the second delay's actual time when it is synced (0 = not synced).
+inline std::string tweakText (int m, bool isTweak, double v, double secondMsSynced)
 {
     char b[64];
     auto pct = [&] { std::snprintf (b, sizeof b, "%d%%", (int) std::lround (v * 100)); return std::string (b); };
     auto hz  = [&] { std::snprintf (b, sizeof b, "%.2f Hz", 0.1 + 6.0 * v * v); return std::string (b); };
     auto db12 = [&] { std::snprintf (b, sizeof b, "%+.1f dB", -12 + 24 * v); return std::string (b); };
     auto ms = [&] (double x) { std::snprintf (b, sizeof b, x >= 1000 ? "%.2f s" : "%.0f ms", x >= 1000 ? x / 1000 : x); return std::string (b); };
+    if (isTweak && hasSecondTime (m) && secondMsSynced > 0.0)
+        return std::string (secondDivName (secondDivIndex (v))) + "  (" + ms (secondMsSynced) + ")";
     if (isTweak)
         switch (m)
         {
@@ -622,7 +653,7 @@ inline std::string tweakText (int m, bool isTweak, double v, double timeMs)
         case AutoVol: std::snprintf (b, sizeof b, "%.2f s", 0.05 + 2.0 * v * v); return b;
         case MultiHead: return v <= 0.05 ? "Off" : v < 0.4 ? "Head 3" : v < 0.7 ? "Head 4" : "Heads 3+4";
         case LoRes: std::snprintf (b, sizeof b, "%d-bit", (int) std::lround (4 + 12 * v)); return b;
-        default: (void) timeMs; return pct();
+        default: return pct();
     }
 }
 

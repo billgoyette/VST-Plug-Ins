@@ -3,7 +3,7 @@ juce_add_plugin(EchoBank
     PLUGIN_MANUFACTURER_CODE Bgoy
     PLUGIN_CODE              EBk3
     PRODUCT_NAME             "Echo Bank"
-    VERSION                  1.0.1
+    VERSION                  1.0.2
     FORMATS                  VST3
     IS_SYNTH                 FALSE
     NEEDS_MIDI_INPUT         FALSE

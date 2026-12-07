@@ -37,6 +37,8 @@ private:
     EchoBankProcessor& proc;
     BankLook look;
     int shownModel = -1, shownReverb = -1;
+    bool lastSynced = false;
+    double lastBpm = 0.0;
 
     juce::TextButton mk2Button { "MkII" }, legacyButton { "LEGACY" };
     std::array<juce::TextButton, 15> modelButtons;

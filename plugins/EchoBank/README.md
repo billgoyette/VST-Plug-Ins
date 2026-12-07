@@ -13,6 +13,11 @@ The Tweak/Tweez assignments follow the DL4 MkII owner's manual.
 (the top of the knob runs away into self-oscillation, bounded), **Tweak**, **Tweez**
 (their jobs change per model; the labels and read-outs update) and **Mix**.
 
+**Second delay time:** on Criss-Cross, Dual Delay and Stereo, Tweak sets the second delay.
+With **Sync** on it selects a note value too (1/16, 1/16., 1/8T, 1/8, 1/8., 1/4T, 1/4, 1/4.,
+1/2T, 1/2, 1/2.), shown with its time in ms. Example: left 1/4 and right 1/8. for the classic
+interlocking stereo echo.
+
 **Reverb:** type (15 + Off), **Decay**, a per-type **Tweak** (predelay, mod depth, pitch
 pair, springs, intensity or condition), **Reverb Mix**, and **Routing**: reverb before the
 delay, parallel, or delay before the reverb.
@@ -22,9 +27,9 @@ delay, parallel, or delay before the reverb.
 | Echo Bank | DL4 MkII model | Tweak | Tweez |
 |---|---|---|---|
 | Vintage Digital | Vintage Digital | bit depth & sample rate | mod depth |
-| Criss-Cross | Crisscross | delay B time | crossfeed |
+| Criss-Cross | Crisscross | delay B time (note value when synced) | crossfeed |
 | Euclidean | Euclidean | step fill (1–8) | rotate |
-| Dual Delay | Dual Delay | right time | right repeats |
+| Dual Delay | Dual Delay | right time (note value when synced) | right repeats |
 | Pitch Echo | Pitch Echo | interval (−13…+13) | cents |
 | ADT | ADT | saturation | mod depth (Repeats = wow & flutter; Time spans 0–200 ms) |
 | Ducked | Ducked | threshold | attack/release speed |
@@ -44,7 +49,7 @@ delay, parallel, or delay before the reverb.
 | Digital | Digital | bass | treble |
 | Digital Mod | Digital w/ Mod | mod rate | mod depth |
 | Drum Echo | Echo Platter | wow & flutter | drive |
-| Stereo | Stereo | right time (% of left) | right repeats |
+| Stereo | Stereo | right time (% of left; note value when synced) | right repeats |
 | Ping Pong | Ping Pong | time offset | spread |
 | Reverse | Reverse | mod rate | mod depth |
 | Dynamic | Dynamic | threshold | ducking |
