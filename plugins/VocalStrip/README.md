@@ -6,19 +6,24 @@ An all-in-one vocal channel for a lead or backing vocal that has already been
 edited and pitch-corrected (in Melodyne, for example). Vocal Strip does not do
 any pitch correction.
 
-Choose the **mic**, the **voice** and the **style** to get a starting setup,
-then adjust it by ear. In a later stage, **Learn** will listen to the take and
-fine-tune that setup.
+Choose the **mic**, the **voice** and the **style** to get a starting setup, then
+press **Learn** and play the vocal: it listens to the take and fine-tunes that setup.
+Adjust by ear from there.
 
 The plug-in is being built in stages. Each stage gives you a plug-in you can use.
 
 | Stage | Contents | Status |
 |---|---|---|
 | 1 | Input, mic correction, HPF, gate, Comp 1 (peak), EQ, de-esser, Comp 2 (level), output; Mic / Voice / Style setup; presets | Done (1.0) |
-| 2 | Learn: play the take once; it sets gate threshold, HPF, EQ moves, de-esser threshold and both compressor thresholds | Next |
+| 2 | Learn: play the take once; it sets Input, HPF, gate, EQ moves, de-esser, both compressor thresholds and Output | **Done (1.2)** |
 | 3 | Delay (tempo sync, ping-pong, modulation), slapback, series / parallel FX routing, ducking | **Done (1.1)** |
 | 4 | Reverb (plate / room / hall) | **Done (1.1)** |
 | 5 | Exciter and doubler (mono to stereo), mono check | **Done (1.1)** |
+
+### What's new in 1.2
+- **Learn** (see below): press LEARN, play about 15 seconds of the vocal, and it fits
+  the setup to your take. **WHY?** shows what it measured and why it chose each setting.
+  **UNDO** puts everything back.
 
 ### What's new in 1.1
 - **Compact layout.** Smaller knobs; the whole strip is now 1180 x 564 (was 1040 x 908).
@@ -160,18 +165,43 @@ cd plugins/VocalStrip/tests
 g++ -std=c++17 -O2 -I../Source dsp_test.cpp -o dsp_test && ./dsp_test
 ```
 
-## Plan for the next stage
+## Learn
 
-**Stage 2: Learn.** Press Learn and play about 15 seconds of the vocal. Learn uses
-the Mic / Voice / Style setup as its starting point and only adjusts within
-limits around it:
-- Input trim, so the take sits at a nominal level
-- Gate threshold, set between the noise floor in the gaps and the quietest phrases
-- HPF frequency, from the energy below the voice's fundamental
-- Two or three EQ moves, from the long-term spectrum compared with a target curve for the chosen voice and style, plus narrow resonance cuts
-- De-esser threshold, from how often and how high the sibilant band spikes
-- Comp 1 threshold from the peak-to-average ratio; Comp 2 threshold from the phrase-to-phrase loudness range
+Press **LEARN**, then play the vocal track through Vocal Strip. Learn listens until it has
+heard **15 seconds of singing** (gaps between phrases are recorded too, and help; a stopped
+transport is ignored). The progress bar shows how far it has got; press **STOP** to cancel.
+If it can't get 15 seconds within 90 seconds, it uses what it has if that's at least
+6 seconds of singing. The analysis runs in the background and takes about a second.
 
-Undo restores the previous settings. A detail panel explains each decision (the
-same approach as Acoustic Conditioner).
+Learn starts from the **Voice / Style setup** and only adjusts within limits around it. If
+no Voice has been chosen, it picks Male or Female from the pitch; if no Style has been chosen,
+it uses Country. The mic correction is taken into account but not changed, and **the effects
+are never touched**.
 
+| Step | What it measures | What it sets |
+|---|---|---|
+| Pitch | YIN pitch track: middle of the range and the lowest notes (5th percentile) | Voice, if not chosen (165 Hz and up = Female) |
+| Level | Loudest peaks (99.5th percentile, so one stray pop doesn't count) | **Input**, so peaks sit near -8 dBFS |
+| High-pass | Rumble below 60 Hz against the body of the voice | **HPF** raised for rumble, but always under 0.85 x the lowest note |
+| Gate | Noise in the gaps vs the quietest singing | **Gate** on with a threshold between them (range 18 dB, or 24 dB for noisy gaps). Left **off** if there are no gaps, the gaps are already very quiet, or noise and singing are within 12 dB of each other (a gate would chop words) |
+| Resonances | Narrow peaks that stay put in at least half the singing frames (sung notes move, a room or mic resonance doesn't) | 150-1000 Hz: **Low-Mid** cut there (2-6 dB, narrow Q). 1-3.5 kHz: **Mid** cut |
+| Tone | Long-term spectrum vs a natural vocal curve for the voice | Corrections to **Body, Low-Mid, Mid, Presence, Air**, up to about +/-3 dB, **added on top of the Style's EQ** so the style's character is kept |
+| Comp 1 | Peak-to-average ratio of the singing | **Threshold** so it catches the top 5-10 dB of the peaks |
+| De-esser | Frames whose energy is mostly above 4.5 kHz and whose top end rises above the vowels' | **Freq** a little under where the sibilance peaks, **Threshold** between the vowels' top end and the sibilant peaks. With little sibilance, the threshold stays above the vowels |
+| Comp 2 | Loudness of 0.4 s windows: average and loud-to-quiet range | **Threshold** 3-8 dB under the average, more for a wider range |
+| Output | The take played through the whole learned strip | **Output**, so peaks sit near -6 dBFS |
+
+The compressor and de-esser thresholds are measured on the signal those modules will really
+see: Learn runs the take through the plug-in's own mic correction, HPF, gate, Comp 1 and EQ
+with the learned settings first.
+
+**WHY?** opens the report from the last Learn (it's saved with the session). **UNDO** puts
+every setting back to how it was before the last Learn or Voice / Style click.
+
+`tests/learn_test.cpp` checks Learn offline on synthetic vocal takes (male and female,
+noisy and clean, with and without gaps, sibilance and a room resonance):
+
+```
+cd plugins/VocalStrip/tests
+g++ -std=c++17 -O2 -I../Source learn_test.cpp -o learn_test && ./learn_test
+```

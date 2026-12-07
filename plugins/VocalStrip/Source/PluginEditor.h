@@ -39,6 +39,20 @@ private:
 };
 
 //==============================================================================
+// Learn / setup status line: text (two lines max) and a progress bar while listening.
+class StatusView : public juce::Component
+{
+public:
+    void set (const juce::String& text, float progress, bool listening);
+    void paint (juce::Graphics&) override;
+
+private:
+    juce::String text;
+    float progress = 0.0f;
+    bool listening = false;
+};
+
+//==============================================================================
 // Everything is laid out at a fixed design size inside `canvas`, which is
 // scaled to the editor's size, so the window can be dragged bigger or smaller
 // (the corner handle) and keeps its proportions. The size is saved with the
@@ -109,6 +123,7 @@ private:
     void styleSectionLabel (juce::Label&, const juce::String& text);
     void showMic (int index);
     void refreshSetupButtons();
+    void showLearnReport();
     void dimIds (std::initializer_list<const char*> ids, bool active);
 
     VocalStripProcessor& proc;
@@ -125,7 +140,9 @@ private:
     std::map<juce::String, juce::Button*> powerById;
 
     // Setup panel
-    juce::Label micLabel, corrLabel, voiceLabel, styleLabel, setupInfo;
+    juce::Label micLabel, corrLabel, voiceLabel, styleLabel;
+    StatusView status;
+    juce::TextButton learnButton { "LEARN" }, whyButton { "WHY?" };
     std::array<juce::TextButton, vsdsp::kNumMics> micButtons;
     std::unique_ptr<juce::ParameterAttachment> micAttachment;
     juce::Slider corrSlider;

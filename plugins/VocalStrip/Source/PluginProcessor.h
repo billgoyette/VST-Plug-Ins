@@ -3,11 +3,14 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "VocalEngine.h"
 #include "VocalSetup.h"
+#include "VocalLearn.h"
+#include <thread>
 
-class VocalStripProcessor : public juce::AudioProcessor
+class VocalStripProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     VocalStripProcessor();
+    ~VocalStripProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -45,8 +48,19 @@ public:
     // Loads the starting setup for the chosen voice and style (a missing one
     // defaults to Male / Country) and keeps the previous settings for Undo.
     void applySetup (int voice, int style);
+    // Puts every setting back to how it was before the last Voice / Style click or Learn.
     void undo();
     bool canUndo() const { return undoState.isValid(); }
+
+    // ---- Learn (message thread only) ----
+    enum class LearnStatus { Idle, Listening, Analysing, Done, Failed };
+    void startLearn();
+    void cancelLearn();
+    LearnStatus getLearnStatus() const { return learnStatus; }
+    float getLearnProgress() const { return capture.progress(); }
+    juce::String getLearnMessage() const;
+    // the last Learn report (saved with the session)
+    juce::String getLearnDetail() const { return apvts.state.getProperty ("learnDetail", "").toString(); }
 
     // Host tempo (or 120 if the host doesn't give one), for the delay readout.
     std::atomic<float> hostBpm { 120.0f };
@@ -68,6 +82,17 @@ private:
       fxRoute, fxBlend, duck, monoCheck;
 
     void setParam (const char* id, float value);
+    void timerCallback() override;
+    void finishLearn (int samples);
+    void joinLearnThread();
+
+    vsdsp::learn::Capture capture;
+    LearnStatus learnStatus = LearnStatus::Idle;
+    juce::String learnMessage;
+    double learnStartMs = 0.0;
+    std::thread learnThread;
+    std::atomic<bool> learnResultReady { false };
+    vsdsp::learn::Result learnResult;
 
     int currentProgram = 0;
     juce::ValueTree undoState;

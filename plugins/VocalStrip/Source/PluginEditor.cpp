@@ -181,6 +181,31 @@ void ReductionMeter::paint (Graphics& g)
 }
 
 //==============================================================================
+void StatusView::set (const String& t, float p, bool l)
+{
+    if (t == text && std::abs (p - progress) < 0.002f && l == listening) return;
+    text = t; progress = p; listening = l;
+    repaint();
+}
+
+void StatusView::paint (Graphics& g)
+{
+    auto r = getLocalBounds();
+    if (listening)
+    {
+        auto bar = r.removeFromBottom (4).toFloat();
+        g.setColour (VocalLook::meterBg);
+        g.fillRoundedRectangle (bar, 2.0f);
+        g.setColour (VocalLook::accent);
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jlimit (0.0f, 1.0f, progress)), 2.0f);
+        r.removeFromBottom (1);
+    }
+    g.setColour (listening ? VocalLook::cream : VocalLook::dim);
+    g.setFont (FontOptions (11.0f));
+    g.drawFittedText (text, r, Justification::centredLeft, 2, 0.9f);
+}
+
+//==============================================================================
 VocalStripEditor::VocalStripEditor (VocalStripProcessor& p)
     : AudioProcessorEditor (&p), proc (p),
       gateMeter ("GATE", p.dsp.gateGrDb, 24.0f), comp1Meter ("COMP 1", p.dsp.comp1GrDb, 12.0f),
@@ -333,13 +358,27 @@ VocalStripEditor::VocalStripEditor (VocalStripProcessor& p)
         b.onClick = [this, i] { proc.applySetup (proc.getVoice(), i); refreshSetupButtons(); };
         canvas.addAndMakeVisible (b);
     }
-    undoButton.setTooltip ("Put every setting back to how it was before the last Voice / Style click.");
+    learnButton.setTooltip ("Press LEARN, then play about 15 seconds of the vocal (gaps between phrases help). "
+                            "Learn starts from the Voice / Style setup and sets Input, HPF, gate, EQ moves, "
+                            "de-esser and both compressor thresholds to suit the take. The effects are not changed. "
+                            "If no Voice is chosen, Learn picks it from the pitch. Press again to stop.");
+    learnButton.onClick = [this]
+    {
+        if (proc.getLearnStatus() == VocalStripProcessor::LearnStatus::Listening) proc.cancelLearn();
+        else proc.startLearn();
+        refreshSetupButtons();
+    };
+    canvas.addAndMakeVisible (learnButton);
+
+    undoButton.setTooltip ("Put every setting back to how it was before the last Voice / Style click or Learn.");
     undoButton.onClick = [this] { proc.undo(); refreshSetupButtons(); };
     canvas.addAndMakeVisible (undoButton);
 
-    setupInfo.setFont (FontOptions (11.0f));
-    setupInfo.setColour (Label::textColourId, VocalLook::dim);
-    canvas.addAndMakeVisible (setupInfo);
+    whyButton.setTooltip ("Show what Learn measured and why it chose each setting.");
+    whyButton.onClick = [this] { showLearnReport(); };
+    canvas.addAndMakeVisible (whyButton);
+
+    canvas.addAndMakeVisible (status);
 
     // ---- Presets -------------------------------------------------------------------
     for (int i = 0; i < proc.getNumPrograms(); ++i)
@@ -474,16 +513,46 @@ void VocalStripEditor::showMic (int index)
 
 void VocalStripEditor::refreshSetupButtons()
 {
-    const int v = proc.getVoice(), s = proc.getStyle();
-    for (int i = 0; i < 2; ++i) voiceButtons[(size_t) i].setToggleState (i == v, dontSendNotification);
-    for (int i = 0; i < 3; ++i) styleButtons[(size_t) i].setToggleState (i == s, dontSendNotification);
-    undoButton.setEnabled (proc.canUndo());
+    using LS = VocalStripProcessor::LearnStatus;
+    const auto ls = proc.getLearnStatus();
+    const bool listening = ls == LS::Listening, busy = listening || ls == LS::Analysing;
 
-    const String text = (v < 0 || s < 0)
-        ? "Click a Voice and a Style to load a starting setup."
-        : "Loaded " + String (vsdsp::voiceName ((vsdsp::Voice) v)) + " / " + vsdsp::styleName ((vsdsp::Style) s)
-              + ". Set Input so the vocal peaks around -10 to -6 dBFS.";
-    if (setupInfo.getText() != text) setupInfo.setText (text, dontSendNotification);
+    const int v = proc.getVoice(), s = proc.getStyle();
+    for (int i = 0; i < 2; ++i) { voiceButtons[(size_t) i].setToggleState (i == v, dontSendNotification); voiceButtons[(size_t) i].setEnabled (! busy); }
+    for (int i = 0; i < 3; ++i) { styleButtons[(size_t) i].setToggleState (i == s, dontSendNotification); styleButtons[(size_t) i].setEnabled (! busy); }
+    undoButton.setEnabled (proc.canUndo() && ! busy);
+    learnButton.setButtonText (listening ? "STOP" : "LEARN");
+    learnButton.setToggleState (busy, dontSendNotification);
+    learnButton.setEnabled (ls != LS::Analysing);
+    whyButton.setEnabled (proc.getLearnDetail().isNotEmpty() && ! busy);
+
+    String text = proc.getLearnMessage();
+    if (ls == LS::Idle && text.isEmpty())
+        text = (v < 0 || s < 0)
+            ? "Click a Voice and a Style for a starting setup, then LEARN to fit it to your take."
+            : "Loaded " + String (vsdsp::voiceName ((vsdsp::Voice) v)) + " / " + vsdsp::styleName ((vsdsp::Style) s)
+                  + ". Press LEARN and play the vocal to fit the setup to the take.";
+    status.set (text, proc.getLearnProgress(), listening);
+}
+
+void VocalStripEditor::showLearnReport()
+{
+    auto report = proc.getLearnDetail().trimEnd();
+    if (report.isEmpty()) return;
+
+    auto box = std::make_unique<TextEditor>();
+    box->setMultiLine (true, true);
+    box->setReadOnly (true);
+    box->setCaretVisible (false);
+    box->setScrollbarsShown (true);
+    box->setFont (FontOptions (13.0f));
+    box->setColour (TextEditor::backgroundColourId, VocalLook::panel);
+    box->setColour (TextEditor::textColourId, VocalLook::cream);
+    box->setColour (TextEditor::outlineColourId, Colours::transparentBlack);
+    box->setColour (TextEditor::focusedOutlineColourId, Colours::transparentBlack);
+    box->setText ("What Learn heard, and what it set:\n\n" + report.replace ("\n", "\n\n"), false);
+    box->setSize (720, 430);
+    CallOutBox::launchAsynchronously (std::move (box), getLocalArea (&canvas, whyButton.getBounds()), this);
 }
 
 // Controls in a switched-off section stay usable but are drawn faded.
@@ -649,9 +718,11 @@ void VocalStripEditor::layout()
         styleLabel.setBounds (bottom.removeFromLeft (48));
         for (auto& b : styleButtons)
             b.setBounds (bottom.removeFromLeft (84).reduced (2, 0));
-        bottom.removeFromLeft (8);
+        bottom.removeFromLeft (12);
+        learnButton.setBounds (bottom.removeFromLeft (76).reduced (2, 0));
         undoButton.setBounds (bottom.removeFromLeft (64).reduced (2, 0));
-        setupInfo.setBounds (bottom.withTrimmedLeft (8));
+        whyButton.setBounds (bottom.removeFromRight (56).reduced (2, 0));
+        status.setBounds (bottom.withTrimmedLeft (8).withTrimmedRight (6).expanded (0, 2));
     }
 
     const int row1 = 128, row2 = row1 + kRowH + kGap, row3 = row2 + kRowH + kGap, row4 = row3 + kRowH + kGap;

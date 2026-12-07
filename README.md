@@ -10,7 +10,7 @@ Each plug-in lives in its own folder under `plugins/`, and one shared build make
 | [Four Line Delay](plugins/FourLineDelay) | Two tempo-synced series delay paths (L/R) with cross-feed, Analog / Digital / Tape types and modulation |
 | [Twelve Machine Delay](plugins/TwelveMachineDelay) | Twelve delay machines (Digital, Dual, Pattern, Reverse, Ice, Duck, Swell, Trem, Filter, Lo-Fi, Tape, Bucket) with one pedal-style control set |
 | [Echo Bank](plugins/EchoBank) | 30 delay models (MkII + Legacy banks) and 15 reverbs with pre/parallel/post routing, in the DL4 MkII layout |
-| [Vocal Strip](plugins/VocalStrip) | All-in-one vocal channel: mic correction, HPF, gate, peak comp, EQ, de-esser, leveling comp (both comps with parallel mix), exciter, doubler, tempo-synced delay, slapback and reverb (series / parallel, ducking), Mic / Voice / Style setups. Learn to follow |
+| [Vocal Strip](plugins/VocalStrip) | All-in-one vocal channel: mic correction, HPF, gate, peak comp, EQ, de-esser, leveling comp (both comps with parallel mix), exciter, doubler, tempo-synced delay, slapback and reverb (series / parallel, ducking), Mic / Voice / Style setups, and Learn, which fits the setup to your take |
 
 ## Getting the plug-ins (no compiler needed)
 

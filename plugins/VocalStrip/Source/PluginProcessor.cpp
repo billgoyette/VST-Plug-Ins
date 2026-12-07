@@ -206,6 +206,12 @@ VocalStripProcessor::VocalStripProcessor()
     bind (monoCheck, "monocheck");
 }
 
+VocalStripProcessor::~VocalStripProcessor()
+{
+    stopTimer();
+    joinLearnThread();
+}
+
 bool VocalStripProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     // Mono or stereo in (a stereo input is folded to mono), mono or stereo out.
@@ -219,6 +225,14 @@ bool VocalStripProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 void VocalStripProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     dsp.prepare (sampleRate);
+    joinLearnThread();               // the analysis may still be reading the capture buffer
+    if (learnStatus == LearnStatus::Listening || learnStatus == LearnStatus::Analysing)
+    {
+        learnStatus  = LearnStatus::Failed;
+        learnMessage = "Learn was interrupted (the audio engine restarted) - please try again.";
+        stopTimer();
+    }
+    capture.prepare (sampleRate);
     scratch.setSize (1, juce::jmax (1, samplesPerBlock));
 }
 
@@ -241,6 +255,8 @@ void VocalStripProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             juce::FloatVectorOperations::add (mono, buffer.getReadPointer (ch), n);
         juce::FloatVectorOperations::multiply (mono, 1.0f / (float) numIn, n);
     }
+
+    capture.push (mono, n);          // Learn hears the raw input, before Input trim
 
     vsdsp::Params p;
     p.inputDb     = input.get();
@@ -357,6 +373,11 @@ void VocalStripProcessor::applySetup (int voice, int style)
     apvts.state.setProperty ("style", style, nullptr);
     for (const auto& [id, value] : vsdsp::setupFor ((vsdsp::Voice) voice, (vsdsp::Style) style))
         setParam (id, value);
+    if (learnStatus != LearnStatus::Listening && learnStatus != LearnStatus::Analysing)
+    {
+        learnStatus = LearnStatus::Idle;
+        learnMessage.clear();
+    }
 }
 
 void VocalStripProcessor::undo()
@@ -364,6 +385,115 @@ void VocalStripProcessor::undo()
     if (! undoState.isValid()) return;
     apvts.replaceState (undoState.createCopy());
     undoState = {};
+    if (learnStatus != LearnStatus::Listening && learnStatus != LearnStatus::Analysing)
+    {
+        learnStatus = LearnStatus::Idle;
+        learnMessage = "Settings put back to how they were.";
+    }
+}
+
+//==============================================================================
+// Learn
+void VocalStripProcessor::startLearn()
+{
+    if (learnStatus == LearnStatus::Analysing) return;
+    capture.start();
+    learnStatus  = LearnStatus::Listening;
+    learnStartMs = juce::Time::getMillisecondCounterHiRes();
+    learnMessage.clear();
+    startTimerHz (10);
+}
+
+void VocalStripProcessor::cancelLearn()
+{
+    if (learnStatus != LearnStatus::Listening) return;
+    capture.cancel();
+    stopTimer();
+    learnStatus  = LearnStatus::Idle;
+    learnMessage = "Learn cancelled.";
+}
+
+juce::String VocalStripProcessor::getLearnMessage() const
+{
+    switch (learnStatus)
+    {
+        case LearnStatus::Listening:
+        {
+            const double secs = (juce::Time::getMillisecondCounterHiRes() - learnStartMs) / 1000.0;
+            if (capture.samplesCaptured() == 0 && secs > 2.0)
+                return "Listening... nothing heard yet - press play so the vocal runs through Vocal Strip.";
+            return "Listening... keep the vocal playing (" + juce::String (juce::roundToInt (getLearnProgress() * 100.0f)) + "%)";
+        }
+        case LearnStatus::Analysing: return "Analysing the take...";
+        case LearnStatus::Idle: case LearnStatus::Done: case LearnStatus::Failed: break;
+    }
+    return learnMessage;
+}
+
+void VocalStripProcessor::joinLearnThread()
+{
+    if (learnThread.joinable()) learnThread.join();
+}
+
+void VocalStripProcessor::timerCallback()
+{
+    if (learnStatus == LearnStatus::Analysing)
+    {
+        if (! learnResultReady.load()) return;
+        joinLearnThread();
+        stopTimer();
+        const auto& r = learnResult;
+        learnMessage = r.message;
+        if (! r.ok) { learnStatus = LearnStatus::Failed; return; }
+
+        undoState = apvts.copyState();
+        apvts.state.setProperty ("voice", r.voice, nullptr);
+        apvts.state.setProperty ("style", r.style, nullptr);
+        for (const auto& [id, value] : r.values)
+            setParam (id, value);
+        apvts.state.setProperty ("learnDetail", juce::String (r.detail), nullptr);
+        learnStatus = LearnStatus::Done;
+        return;
+    }
+
+    if (learnStatus != LearnStatus::Listening) { stopTimer(); return; }
+
+    const int state = capture.getState();
+    const double secs = (juce::Time::getMillisecondCounterHiRes() - learnStartMs) / 1000.0;
+    if (state == vsdsp::learn::Capture::Ready)
+        finishLearn (capture.samplesCaptured());
+    else if (secs > 90.0)
+    {
+        // waited long enough: use what we have if it's enough singing
+        if (capture.voicedSeconds() >= 6.0) finishLearn (capture.samplesCaptured());
+        else
+        {
+            capture.cancel();
+            stopTimer();
+            learnStatus  = LearnStatus::Failed;
+            learnMessage = "Didn't hear enough singing - play the vocal while Learn is listening.";
+        }
+    }
+}
+
+void VocalStripProcessor::finishLearn (int samples)
+{
+    capture.cancel();                // the audio thread stops writing; [0, samples) is stable
+    learnStatus = LearnStatus::Analysing;
+    learnResultReady.store (false);
+
+    const int voice = getVoice(), style = getStyle();
+    const int micType = juce::roundToInt (mic.get());
+    const float micAmt = micCorr.get();
+    const float* data = capture.data();
+    const double fs = capture.sampleRate();
+
+    joinLearnThread();
+    learnThread = std::thread ([this, data, samples, fs, voice, style, micType, micAmt]
+    {
+        learnResult = vsdsp::learn::analyse (data, samples, fs, voice, style, micType, micAmt);
+        learnResultReady.store (true);
+    });
 }
 
 //==============================================================================
