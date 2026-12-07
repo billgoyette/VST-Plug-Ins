@@ -15,6 +15,21 @@ public:
     static const juce::Colour bg, panel, panelEdge, accent, cream, dim, well, red;
 };
 
+// "DRAG TO TRACK": drag the prepped harmony from here onto a DAW track.
+class DragTile : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    std::function<juce::File()> getFile;   // writes / returns the WAV (may be invalid)
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override { pending = juce::File(); repaint(); }
+    void enablementChanged() override { repaint(); }
+private:
+    juce::File pending;
+    bool dragging = false;
+};
+
 class HarmonyPrepEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -59,6 +74,7 @@ private:
     juce::TextButton captureBtn { "CAPTURE" }, processBtn { "PROCESS" }, cancelBtn { "CANCEL" },
                      originalBtn { "ORIGINAL" }, preppedBtn { "PREPPED" }, exportBtn { "EXPORT..." }, clearBtn { "CLEAR" };
     std::unique_ptr<juce::ParameterAttachment> monitorAtt;
+    DragTile dragTile;
     juce::Label statusLabel, keyLabel, dirtyLabel;
     double progressValue = 0.0;
     juce::ProgressBar progressBar { progressValue };

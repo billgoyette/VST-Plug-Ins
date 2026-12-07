@@ -81,6 +81,47 @@ void PrepLook::drawButtonBackground (Graphics& g, Button& b, const Colour&, bool
 }
 
 //==============================================================================
+void DragTile::paint (Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    const bool on = isEnabled();
+    g.setColour (on ? PrepLook::accent.withAlpha (isMouseOver() ? 0.30f : 0.18f) : PrepLook::well.withAlpha (0.5f));
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (on ? PrepLook::accent : PrepLook::panelEdge.brighter (0.3f));
+    const float dashes[] = { 4.0f, 3.0f };
+    Path outline; outline.addRoundedRectangle (r, 5.0f);
+    Path dashed; PathStrokeType (1.2f).createDashedStroke (dashed, outline, dashes, 2);
+    g.fillPath (dashed);
+    // grip dots
+    auto grip = r.removeFromLeft (22).reduced (7.0f, 9.0f);
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 2; ++col)
+            g.fillEllipse (grip.getX() + col * 5.0f, grip.getY() + row * (grip.getHeight() - 3.0f) / 2.0f, 3.0f, 3.0f);
+    g.setColour (on ? PrepLook::cream : PrepLook::dim.withAlpha (0.6f));
+    g.setFont (FontOptions (13.0f));
+    g.drawText (dragging ? "DROP ON A TRACK" : "DRAG TO TRACK", r.withTrimmedRight (4), Justification::centred);
+}
+
+void DragTile::mouseDown (const MouseEvent&)
+{
+    if (isEnabled() && getFile) pending = getFile();   // write it now, so the drag starts instantly
+    repaint();
+}
+
+void DragTile::mouseDrag (const MouseEvent& e)
+{
+    if (dragging || ! isEnabled() || e.getDistanceFromDragStart() < 6 || ! pending.existsAsFile()) return;
+    dragging = true;
+    repaint();
+    const auto file = pending;
+    DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+        [safe = Component::SafePointer<DragTile> (this)]
+        {
+            if (safe != nullptr) { safe->dragging = false; safe->pending = File(); safe->repaint(); }
+        });
+}
+
+//==============================================================================
 HarmonyPrepEditor::HarmonyPrepEditor (HarmonyPrepProcessor& p)
     : AudioProcessorEditor (&p), proc (p)
 {
@@ -143,6 +184,18 @@ HarmonyPrepEditor::HarmonyPrepEditor (HarmonyPrepProcessor& p)
     preppedBtn.setTooltip ("Hear the prepped harmony (while the song plays).");
     originalBtn.onClick = [this] { monitorAtt->setValueAsCompleteGesture (0.0f); };
     preppedBtn.onClick = [this] { monitorAtt->setValueAsCompleteGesture (1.0f); };
+    dragTile.setTooltip ("Drag the prepped harmony onto a track (drop it at the very start of the song, bar 1). "
+                         "Then open ReSing in ARA mode on that clip. The file is kept in Documents/Harmony Prep/Exports.");
+    dragTile.getFile = [this]
+    {
+        String err;
+        auto f = proc.fileForDrag (err);
+        if (f == File())
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Couldn't prepare the file", err);
+        return f;
+    };
+    dragTile.setRepaintsOnMouseActivity (true);
+    addAndMakeVisible (dragTile);
     for (auto* b : { &captureBtn, &processBtn, &cancelBtn, &originalBtn, &preppedBtn, &exportBtn, &clearBtn })
         addAndMakeVisible (*b);
 
@@ -266,6 +319,7 @@ void HarmonyPrepEditor::timerCallback()
     progressBar.setVisible (processing);
     progressValue = proc.getProgress();
     exportBtn.setEnabled (! processing && proc.canExport());
+    dragTile.setEnabled (! processing && proc.canExport());
     clearBtn.setEnabled (! processing);
 
     auto status = proc.getStatusText();
@@ -351,7 +405,8 @@ void HarmonyPrepEditor::resized()
         originalBtn.setBounds (row.removeFromLeft (100).reduced (2, 0));
         preppedBtn.setBounds (row.removeFromLeft (100).reduced (2, 0));
         clearBtn.setBounds (row.removeFromRight (80).reduced (2, 0));
-        exportBtn.setBounds (row.removeFromRight (120).reduced (2, 0));
+        exportBtn.setBounds (row.removeFromRight (110).reduced (2, 0));
+        dragTile.setBounds (row.removeFromRight (170).reduced (2, 0));
         r.removeFromTop (8);
         auto lamps = r.removeFromTop (20);
         harmLamp = lamps.removeFromLeft (130);
