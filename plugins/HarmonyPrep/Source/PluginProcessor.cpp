@@ -467,6 +467,7 @@ void HarmonyPrepProcessor::runRender()
             prepped = std::move (r.audio);
             renderStart = start;
             preppedReady = true;
+            ++renderCount;
         }
         {
             const juce::ScopedLock tl (textLock);
@@ -528,6 +529,23 @@ bool HarmonyPrepProcessor::exportTo (const juce::File& file, juce::String& error
     for (size_t i = 0; i < prepped.size(); ++i) full[(size_t) renderStart + i] = prepped[i] * g;
     if (! writeWav (file, full.data(), (int64_t) full.size(), sampleRate)) { error = "Could not write " + file.getFullPathName(); return false; }
     return true;
+}
+
+juce::File HarmonyPrepProcessor::fileForDrag (juce::String& error)
+{
+    const float gainDb = apvts.getRawParameterValue ("output")->load();
+    if (dragFile.existsAsFile() && dragFileRender == renderCount.load() && std::abs (dragFileGainDb - gainDb) < 0.01f)
+        return dragFile;
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                   .getChildFile ("Harmony Prep").getChildFile ("Exports");
+    if (! dir.createDirectory()) { error = "Could not create " + dir.getFullPathName(); return {}; }
+    const auto stamp = juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S");
+    auto f = dir.getNonexistentChildFile (suggestedExportName().upToLastOccurrenceOf (".wav", false, true) + " " + stamp, ".wav", false);
+    if (! exportTo (f, error)) return {};
+    dragFile = f;
+    dragFileRender = renderCount.load();
+    dragFileGainDb = gainDb;
+    return f;
 }
 
 double HarmonyPrepProcessor::getCapturedSeconds() const
@@ -622,7 +640,7 @@ void HarmonyPrepProcessor::loadCacheAsync()
             std::copy (l.begin(), l.begin() + (long) std::min<size_t> (l.size(), (size_t) (end - start)), capLead.begin() + start);
             std::copy (h.begin(), h.begin() + (long) std::min<size_t> (h.size(), (size_t) (end - start)), capHarm.begin() + start);
             capStart = start; capEnd = end;
-            if (haveP) { prepped = std::move (p); renderStart = start; preppedReady = true; }
+            if (haveP) { prepped = std::move (p); renderStart = start; preppedReady = true; ++renderCount; }
         }
         // cached pitch analysis
         juce::MemoryBlock mb;

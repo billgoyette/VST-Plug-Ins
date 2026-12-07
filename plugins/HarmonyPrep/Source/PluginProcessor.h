@@ -59,6 +59,10 @@ public:
     bool canExport() const { return stage.load() == Stage::Ready; }
     bool exportTo (const juce::File& file, juce::String& error);
     juce::String suggestedExportName() const;
+    // A WAV of the prepped harmony for dragging onto a track: written to
+    // Documents/Harmony Prep/Exports (not the cache, so CLEAR never breaks a
+    // clip that uses it), and reused while the render and Output are unchanged.
+    juce::File fileForDrag (juce::String& error);
     void newVariation();
 
     double getProgress() const { return progress.load(); }
@@ -107,6 +111,10 @@ private:
     juce::String keyText;
     juce::String instanceId;
     int currentProgram = 0;
+    std::atomic<uint32_t> renderCount { 0 };
+    juce::File dragFile;
+    uint32_t dragFileRender = 0;
+    float dragFileGainDb = 0.0f;
     juce::String trackName;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HarmonyPrepProcessor)

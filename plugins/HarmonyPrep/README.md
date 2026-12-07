@@ -35,8 +35,19 @@ those notes up; it doesn't choose them.
    analysis is reused.
 5. Play the song. **PREPPED** plays the new harmony in time; **ORIGINAL** plays
    the original for A/B.
-6. Click **EXPORT...** to write a WAV file that starts at the beginning of the
-   song. Place it at bar 1 and send it to ReSing. You can also bounce the track.
+6. Get the prepped harmony onto a track for ReSing:
+   - **DRAG TO TRACK:** drag from the tile onto an empty track and drop it at
+     the very start of the song (bar 1). The file starts at the song start, so
+     it lines up. Then open **ReSing in ARA mode** on that clip.
+   - **EXPORT...:** writes the same WAV to a place you choose.
+
+   ReSing has to be on its own clip like this. In ARA mode, ReSing reads the
+   clip on the track directly, not the output of plug-ins before it. So
+   putting ReSing after Harmony Prep on the same track would revoice the
+   original harmony.
+
+   Dragged files are kept in `Documents\Harmony Prep\Exports`, so CLEAR never
+   breaks a clip that uses one. Delete old ones there when you're done with a song.
 
 Put a separate Harmony Prep on each harmony track, and click **NEW** for
 **Variation** on each one so the parts don't move together.
