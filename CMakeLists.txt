@@ -30,6 +30,7 @@ add_subdirectory(plugins/FourLineDelay)
 add_subdirectory(plugins/TwelveMachineDelay)
 add_subdirectory(plugins/EchoBank)
 add_subdirectory(plugins/VocalStrip)
+add_subdirectory(plugins/HarmonyPrep)
 
 # CI loads every built plug-in with this small host (cmake -DBUILD_PLUGIN_CHECK=ON).
 option(BUILD_PLUGIN_CHECK "Build the PluginCheck test host" OFF)
