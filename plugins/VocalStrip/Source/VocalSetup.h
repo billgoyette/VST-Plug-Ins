@@ -51,6 +51,26 @@ inline Values setupFor (Voice v, Style s)
     };
 }
 
+// Effects for the factory presets only (the Voice / Style buttons never touch
+// the effects, so a delay or reverb you have dialled in is kept).
+inline Values fxFor (Style s)
+{
+    switch (s)
+    {
+        case Style::Rock:    // tight slap + short plate
+            return { { "slapon", 1 }, { "slaptime", 95 }, { "slaplevel", 0.18f },
+                     { "revon", 1 }, { "revtype", 0 }, { "revdecay", 1.2f }, { "revpre", 20 }, { "revtone", 6000 }, { "revlevel", 0.14f } };
+        case Style::Country: // classic slap, quarter-note delay, plate, a little ducking
+            return { { "slapon", 1 }, { "slaptime", 120 }, { "slaplevel", 0.22f },
+                     { "dlyon", 1 }, { "dlynote", 3 }, { "dlyfb", 0.25f }, { "dlyhicut", 4000 }, { "dlylevel", 0.15f },
+                     { "revon", 1 }, { "revtype", 0 }, { "revdecay", 1.6f }, { "revpre", 30 }, { "revtone", 6500 }, { "revlevel", 0.15f },
+                     { "duck", 4 } };
+        case Style::Folk:    // natural room
+            return { { "revon", 1 }, { "revtype", 1 }, { "revdecay", 1.4f }, { "revpre", 15 }, { "revtone", 7000 }, { "revlevel", 0.2f } };
+    }
+    return {};
+}
+
 inline const char* voiceName (Voice v) { return v == Voice::Male ? "Male" : "Female"; }
 inline const char* styleName (Style s) { return s == Style::Rock ? "Rock" : s == Style::Country ? "Country" : "Folk"; }
 

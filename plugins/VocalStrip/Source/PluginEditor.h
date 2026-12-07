@@ -12,6 +12,12 @@ public:
                            float startAngle, float endAngle, juce::Slider&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&,
                                bool highlighted, bool down) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override;
+    juce::Font getPopupMenuFont() override;
+    juce::Label* createSliderTextBox (juce::Slider&) override;
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
+    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
 
     static const juce::Colour bg, panel, panelEdge, accent, cream, dim, meterBg;
 };
@@ -33,14 +39,19 @@ private:
 };
 
 //==============================================================================
+// Everything is laid out at a fixed design size inside `canvas`, which is
+// scaled to the editor's size, so the window can be dragged bigger or smaller
+// (the corner handle) and keeps its proportions. The size is saved with the
+// session.
 class VocalStripEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit VocalStripEditor (VocalStripProcessor&);
     ~VocalStripEditor() override;
 
-    void paint (juce::Graphics&) override;
     void resized() override;
+
+    static constexpr int kDesignW = 1180, kDesignH = 564;
 
 private:
     void timerCallback() override;
@@ -57,22 +68,61 @@ private:
     {
         juce::Label label;
         juce::Component* comp = nullptr;
-        int w = 70, h = 26;
+        int w = 70, h = 22;
     };
 
-    Knob& addKnob (const juce::String& paramId, const juce::String& text);
+    struct Section
+    {
+        juce::String title;
+        juce::Rectangle<int> area;
+    };
+
+    // A section in a row: its title, the slot ids, an optional meter and power switch.
+    struct Spec
+    {
+        juce::String title;
+        std::vector<juce::String> ids;
+        ReductionMeter* meter = nullptr;
+        juce::Button* power = nullptr;
+    };
+
+    class Canvas : public juce::Component
+    {
+    public:
+        explicit Canvas (VocalStripEditor& e) : ed (e) {}
+        void paint (juce::Graphics& g) override { ed.paintCanvas (g); }
+    private:
+        VocalStripEditor& ed;
+    };
+
+    void paintCanvas (juce::Graphics&);
+    void layout();
+    void layoutRow (int y, const std::vector<Spec>& specs);
+
+    Knob& addKnob (const juce::String& paramId, const juce::String& text, const juce::String& tip = {});
     void addWidget (const juce::String& id, const juce::String& text, juce::Component& c, int w, int h);
-    void placeKnob (Knob&, juce::Rectangle<int> slot);
+    juce::TextButton& addToggle (const juce::String& paramId, const juce::String& text, const juce::String& tip);
+    juce::ComboBox& addChoice (const juce::String& paramId, const juce::String& label, const juce::StringArray& items,
+                               int w, const juce::String& tip);
+    juce::TextButton& addPower (const juce::String& paramId, const juce::String& tip);
+    void placeSlot (const juce::String& id, juce::Rectangle<int> slot);
     void styleSectionLabel (juce::Label&, const juce::String& text);
     void showMic (int index);
     void refreshSetupButtons();
+    void dimIds (std::initializer_list<const char*> ids, bool active);
 
     VocalStripProcessor& proc;
     VocalLook look;
+    Canvas canvas { *this };
 
     std::vector<std::unique_ptr<Knob>> knobs;
     std::map<juce::String, Knob*> byId;
     std::map<juce::String, std::unique_ptr<Widget>> widgets;
+    std::vector<std::unique_ptr<juce::TextButton>> buttons;
+    std::vector<std::unique_ptr<juce::ComboBox>> combos;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAtts;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;
+    std::map<juce::String, juce::Button*> powerById;
 
     // Setup panel
     juce::Label micLabel, corrLabel, voiceLabel, styleLabel, setupInfo;
@@ -84,19 +134,12 @@ private:
     std::array<juce::TextButton, 3> styleButtons;
     juce::TextButton undoButton { "UNDO" };
 
-    // Non-knob controls
-    juce::ComboBox hpfSlope, dsMode;
-    juce::TextButton gateOn { "GATE" }, dsListen { "LISTEN" };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> hpfSlopeAtt, dsModeAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateOnAtt, dsListenAtt;
-
     juce::ComboBox presetBox;
-    juce::Label presetLabel, laterNote;
+    juce::Label presetLabel, delayInfo;
 
-    ReductionMeter gateMeter, comp1Meter, deEssMeter, comp2Meter;
+    ReductionMeter gateMeter, comp1Meter, deEssMeter, comp2Meter, duckMeter;
     juce::TooltipWindow tooltips { this, 400 };
 
-    struct Section { juce::String title; juce::Rectangle<int> area; };
     std::vector<Section> sections;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VocalStripEditor)

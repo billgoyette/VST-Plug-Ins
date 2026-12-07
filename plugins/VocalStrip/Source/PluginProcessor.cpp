@@ -23,6 +23,8 @@ juce::String fmtPct (float v, int)   { return juce::String (juce::roundToInt (v 
 juce::String fmtQ (float v, int)     { return "Q " + juce::String (v, 1); }
 juce::String fmtMs (float v, int)    { return v < 10.0f ? juce::String (v, 1) + " ms" : juce::String (juce::roundToInt (v)) + " ms"; }
 juce::String fmtRatio (float v, int) { return juce::String (v, v < 10.0f ? 1 : 0) + ":1"; }
+juce::String fmtSec (float v, int)   { return juce::String (v, 1) + " s"; }
+juce::String fmtCents (float v, int) { return juce::String (v, 1) + " ct"; }
 
 // ---- Factory presets --------------------------------------------------------
 struct Preset
@@ -118,7 +120,47 @@ juce::AudioProcessorValueTreeState::ParameterLayout VocalStripProcessor::createL
     add ("c2gain", "Comp 2 Gain", gainRange, 0.0f, fmtDb, "dB");
     add ("c2mix", "Comp 2 Mix", FRange (0.0f, 1.0f, 0.01f), 1.0f, fmtPct);
 
+    // ---- Exciter / doubler (stage 5)
+    toggle ("excon", "Exciter On", false);
+    add ("excfreq", "Exciter Tune", skewed (2000.0f, 10000.0f, 5000.0f), 5000.0f, fmtHz, "Hz");
+    add ("excamt", "Exciter Amount", FRange (0.0f, 1.0f, 0.01f), 0.3f, fmtPct);
+    toggle ("dblon", "Doubler On", false);
+    add ("dbltime", "Doubler Time", skewed (5.0f, 40.0f, 15.0f), 18.0f, fmtMs, "ms");
+    add ("dbldetune", "Doubler Detune", FRange (0.0f, 25.0f, 0.1f), 8.0f, fmtCents, "ct");
+    add ("dblwidth", "Doubler Width", FRange (0.0f, 1.0f, 0.01f), 0.8f, fmtPct);
+    add ("dblmix", "Doubler Level", FRange (0.0f, 1.0f, 0.01f), 0.5f, fmtPct);
+
+    // ---- Delay / slapback / routing (stage 3)
+    toggle ("dlyon", "Delay On", false);
+    {
+        StringArray notes;
+        for (int i = 0; i < vsdsp::kNumDelayNotes; ++i) notes.add (vsdsp::delayNoteName (i));
+        choice ("dlynote", "Delay Sync", notes, 3);
+    }
+    add ("dlytime", "Delay Time", skewed (20.0f, 2000.0f, 350.0f), 500.0f, fmtMs, "ms");
+    add ("dlyfb", "Delay Feedback", FRange (0.0f, 0.95f, 0.01f), 0.3f, fmtPct);
+    toggle ("dlyping", "Delay Ping-Pong", false);
+    add ("dlymod", "Delay Modulation", FRange (0.0f, 1.0f, 0.01f), 0.2f, fmtPct);
+    add ("dlylocut", "Delay Low Cut", skewed (20.0f, 1000.0f, 200.0f), 200.0f, fmtHz, "Hz");
+    add ("dlyhicut", "Delay High Cut", skewed (1000.0f, 16000.0f, 5000.0f), 5000.0f, fmtHz, "Hz");
+    add ("dlylevel", "Delay Level", FRange (0.0f, 1.0f, 0.01f), 0.25f, fmtPct);
+    toggle ("slapon", "Slapback On", false);
+    add ("slaptime", "Slapback Time", FRange (40.0f, 200.0f, 1.0f), 110.0f, fmtMs, "ms");
+    add ("slaplevel", "Slapback Level", FRange (0.0f, 1.0f, 0.01f), 0.2f, fmtPct);
+    choice ("fxroute", "FX Routing", { "Parallel", "Series" }, 0);
+    add ("fxblend", "Delay to Reverb", FRange (0.0f, 1.0f, 0.01f), 0.5f, fmtPct);
+    add ("duck", "FX Ducking", FRange (0.0f, 18.0f, 0.1f), 0.0f, fmtDbAbs, "dB");
+
+    // ---- Reverb (stage 4)
+    toggle ("revon", "Reverb On", false);
+    choice ("revtype", "Reverb Type", { "Plate", "Room", "Hall" }, 0);
+    add ("revdecay", "Reverb Decay", skewed (0.2f, 6.0f, 1.5f), 1.6f, fmtSec, "s");
+    add ("revpre", "Reverb Pre-delay", FRange (0.0f, 150.0f, 1.0f), 30.0f, fmtMs, "ms");
+    add ("revtone", "Reverb Tone", skewed (2000.0f, 12000.0f, 6000.0f), 6000.0f, fmtHz, "Hz");
+    add ("revlevel", "Reverb Level", FRange (0.0f, 1.0f, 0.01f), 0.2f, fmtPct);
+
     add ("output", "Output", FRange (-18.0f, 18.0f, 0.1f), 0.0f, fmtDb, "dB");
+    toggle ("monocheck", "Mono Check", false);
 
     return { ps.begin(), ps.end() };
 }
@@ -151,6 +193,17 @@ VocalStripProcessor::VocalStripProcessor()
     bind (c2Thr, "c2thr");     bind (c2Ratio, "c2ratio");   bind (c2Att, "c2att");
     bind (c2Rel, "c2rel");     bind (c2Gain, "c2gain");     bind (c2Mix, "c2mix");
     bind (output, "output");
+    bind (excOn, "excon");     bind (excFreq, "excfreq");   bind (excAmt, "excamt");
+    bind (dblOn, "dblon");     bind (dblTime, "dbltime");   bind (dblDetune, "dbldetune");
+    bind (dblWidth, "dblwidth"); bind (dblMix, "dblmix");
+    bind (dlyOn, "dlyon");     bind (dlyNote, "dlynote");   bind (dlyTime, "dlytime");
+    bind (dlyFb, "dlyfb");     bind (dlyPing, "dlyping");   bind (dlyMod, "dlymod");
+    bind (dlyLoCut, "dlylocut"); bind (dlyHiCut, "dlyhicut"); bind (dlyLevel, "dlylevel");
+    bind (slapOn, "slapon");   bind (slapTime, "slaptime"); bind (slapLevel, "slaplevel");
+    bind (revOn, "revon");     bind (revType, "revtype");   bind (revDecay, "revdecay");
+    bind (revPre, "revpre");   bind (revTone, "revtone");   bind (revLevel, "revlevel");
+    bind (fxRoute, "fxroute"); bind (fxBlend, "fxblend");   bind (duck, "duck");
+    bind (monoCheck, "monocheck");
 }
 
 bool VocalStripProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -163,9 +216,10 @@ bool VocalStripProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
     return ok (layouts.getMainInputChannelSet()) && ok (layouts.getMainOutputChannelSet());
 }
 
-void VocalStripProcessor::prepareToPlay (double sampleRate, int)
+void VocalStripProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     dsp.prepare (sampleRate);
+    scratch.setSize (1, juce::jmax (1, samplesPerBlock));
 }
 
 void VocalStripProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -211,13 +265,41 @@ void VocalStripProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     p.c2ThrDb = c2Thr.get(); p.c2Ratio = c2Ratio.get(); p.c2AtkMs = c2Att.get();
     p.c2RelMs = c2Rel.get(); p.c2GainDb = c2Gain.get(); p.c2Mix = c2Mix.get();
     p.outputDb = output.get();
+    p.monoCheck = monoCheck.get() > 0.5f;
+
+    p.excOn = excOn.get() > 0.5f; p.excHz = excFreq.get(); p.excAmt = excAmt.get();
+    p.dblOn = dblOn.get() > 0.5f; p.dblMs = dblTime.get(); p.dblCents = dblDetune.get();
+    p.dblWidth = dblWidth.get(); p.dblMix = dblMix.get();
+
+    double bpm = 120.0;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            if (auto b = pos->getBpm(); b.hasValue() && *b > 10.0)
+                bpm = *b;
+    hostBpm.store ((float) bpm);
+
+    p.dlyOn = dlyOn.get() > 0.5f;
+    p.dlyMs = (float) vsdsp::delayTimeMs (juce::roundToInt (dlyNote.get()), bpm, dlyTime.get());
+    p.dlyFb = dlyFb.get(); p.dlyPing = dlyPing.get() > 0.5f; p.dlyMod = dlyMod.get();
+    p.dlyLoCutHz = dlyLoCut.get(); p.dlyHiCutHz = dlyHiCut.get(); p.dlyLevel = dlyLevel.get();
+    p.slapOn = slapOn.get() > 0.5f; p.slapMs = slapTime.get(); p.slapLevel = slapLevel.get();
+    p.revOn = revOn.get() > 0.5f; p.revType = juce::roundToInt (revType.get());
+    p.revDecayS = revDecay.get(); p.revPreMs = revPre.get(); p.revToneHz = revTone.get(); p.revLevel = revLevel.get();
+    p.fxSeries = fxRoute.get() > 0.5f; p.fxBlend = fxBlend.get(); p.duckDb = duck.get();
     dsp.setParams (p);
 
-    dsp.process (mono, n);
-
-    for (int ch = 1; ch < numOut; ++ch)
-        buffer.copyFrom (ch, 0, buffer, 0, 0, n);
-    for (int ch = numOut; ch < buffer.getNumChannels(); ++ch)
+    // Stereo out: channel 0 holds the mono input and receives the left output.
+    if (numOut >= 2)
+        dsp.process (mono, buffer.getWritePointer (1), n);
+    else
+    {
+        // mono out: run stereo into a scratch channel and fold it back
+        scratch.setSize (1, n, false, false, true);
+        float* r = scratch.getWritePointer (0);
+        dsp.process (mono, r, n);
+        for (int i = 0; i < n; ++i) mono[i] = 0.5f * (mono[i] + r[i]);
+    }
+    for (int ch = juce::jmax (2, numOut); ch < buffer.getNumChannels(); ++ch)
         buffer.clear (ch, 0, n);
 }
 
@@ -255,9 +337,14 @@ void VocalStripProcessor::setCurrentProgram (int index)
     apvts.state.setProperty ("voice", pr.voice, nullptr);
     apvts.state.setProperty ("style", pr.style, nullptr);
     if (pr.voice >= 0 && pr.style >= 0)
-        for (const auto& [id, value] : vsdsp::setupFor ((vsdsp::Voice) pr.voice, (vsdsp::Style) pr.style))
+    {
+        auto values = vsdsp::setupFor ((vsdsp::Voice) pr.voice, (vsdsp::Style) pr.style);
+        const auto fx = vsdsp::fxFor ((vsdsp::Style) pr.style);
+        values.insert (values.end(), fx.begin(), fx.end());
+        for (const auto& [id, value] : values)
             if (auto* rp = apvts.getParameter (id))
                 rp->setValueNotifyingHost (rp->convertTo0to1 (value));
+    }
 }
 
 void VocalStripProcessor::applySetup (int voice, int style)

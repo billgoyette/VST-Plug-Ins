@@ -1,7 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "VocalDSP.h"
+#include "VocalEngine.h"
 #include "VocalSetup.h"
 
 class VocalStripProcessor : public juce::AudioProcessor
@@ -22,7 +22,7 @@ public:
     bool acceptsMidi() const override  { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override { return 8.0; } // delay / reverb tails
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return currentProgram; }
@@ -48,6 +48,9 @@ public:
     void undo();
     bool canUndo() const { return undoState.isValid(); }
 
+    // Host tempo (or 120 if the host doesn't give one), for the delay readout.
+    std::atomic<float> hostBpm { 120.0f };
+
 private:
     struct P
     {
@@ -58,12 +61,17 @@ private:
       c1Thr, c1Ratio, c1Att, c1Rel, c1Gain, c1Mix,
       body, bodyFreq, lmid, lmidFreq, lmidQ, mid, midFreq, midQ, pres, presFreq, presQ, air, airFreq,
       dsFreq, dsThr, dsRange, dsMode, dsListen,
-      c2Thr, c2Ratio, c2Att, c2Rel, c2Gain, c2Mix, output;
+      c2Thr, c2Ratio, c2Att, c2Rel, c2Gain, c2Mix, output,
+      excOn, excFreq, excAmt, dblOn, dblTime, dblDetune, dblWidth, dblMix,
+      dlyOn, dlyNote, dlyTime, dlyFb, dlyPing, dlyMod, dlyLoCut, dlyHiCut, dlyLevel,
+      slapOn, slapTime, slapLevel, revOn, revType, revDecay, revPre, revTone, revLevel,
+      fxRoute, fxBlend, duck, monoCheck;
 
     void setParam (const char* id, float value);
 
     int currentProgram = 0;
     juce::ValueTree undoState;
+    juce::AudioBuffer<float> scratch; // right channel when the output is mono
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VocalStripProcessor)
 };

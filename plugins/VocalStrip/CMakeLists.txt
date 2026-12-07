@@ -3,7 +3,7 @@ juce_add_plugin(VocalStrip
     PLUGIN_MANUFACTURER_CODE Bgoy
     PLUGIN_CODE              VcSt
     PRODUCT_NAME             "Vocal Strip"
-    VERSION                  1.0.0
+    VERSION                  1.1.0
     FORMATS                  VST3
     IS_SYNTH                 FALSE
     NEEDS_MIDI_INPUT         FALSE

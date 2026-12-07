@@ -1,16 +1,6 @@
-// VocalDSP.h — framework-free DSP core for Vocal Strip (stage 1).
-//
-// Signal flow (mono; the processor folds a stereo input to mono first and
-// copies the result to every output channel):
-//   Input trim
-//   -> Mic correction (5-band fixed curve per mic, scaled by Correction)
-//   -> High-pass (12 or 24 dB/oct Butterworth)
-//   -> Gate (hysteresis, hold, range)
-//   -> Comp 1: peak detector, fast, parallel mix
-//   -> EQ: Body shelf, Low-Mid, Mid, Presence, Air shelf
-//   -> De-esser: split band (dynamic high band) or wideband, with Listen
-//   -> Comp 2: RMS detector, slow, parallel mix
-//   -> Output trim
+// VocalDSP.h — framework-free DSP modules for Vocal Strip
+// (filters, gate, compressors, de-esser). The effects are in VocalFX.h and the
+// whole chain is assembled in VocalEngine.h.
 //
 // Kept free of JUCE so it can be tested on its own (see tests/).
 
@@ -68,6 +58,12 @@ struct Biquad
         const double A = std::pow (10.0, db / 40.0);
         const double w = 2.0 * kPi * clampFreq (hz, fs) / fs, c = std::cos (w), al = std::sin (w) / (2.0 * q);
         set (1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
+    }
+
+    void setLowPass (double fs, double hz, double q)
+    {
+        const double w = 2.0 * kPi * clampFreq (hz, fs) / fs, c = std::cos (w), al = std::sin (w) / (2.0 * q);
+        set ((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
     }
 
     void setLowShelf (double fs, double hz, double db)
@@ -301,195 +297,6 @@ private:
     bool wide = false, listen = false;
     int counter = 0;
     Biquad hp1, hp2, shelf;
-};
-
-//==============================================================================
-struct Params
-{
-    float inputDb   = 0.0f;
-    int   mic       = 0;        // MicType
-    float micAmount = 1.0f;     // 0..1
-    float hpfHz     = 80.0f;    // 20..300
-    int   hpfSlope  = 1;        // 0 = 12 dB/oct, 1 = 24 dB/oct
-
-    bool  gateOn    = false;
-    float gateThrDb = -50.0f, gateRangeDb = 18.0f, gateHoldMs = 60.0f, gateRelMs = 150.0f;
-
-    float c1ThrDb = -12.0f, c1Ratio = 4.0f, c1AtkMs = 3.0f, c1RelMs = 70.0f, c1GainDb = 0.0f, c1Mix = 1.0f;
-
-    float bodyDb = 0.0f, bodyHz = 150.0f;
-    float lmidDb = 0.0f, lmidHz = 300.0f, lmidQ = 1.2f;
-    float midDb  = 0.0f, midHz  = 1000.0f, midQ = 1.0f;
-    float presDb = 0.0f, presHz = 4000.0f, presQ = 1.0f;
-    float airDb  = 0.0f, airHz  = 12000.0f;
-
-    float dsHz = 6500.0f, dsThrDb = -30.0f, dsRangeDb = 8.0f;
-    bool  dsWide = false, dsListen = false;
-
-    float c2ThrDb = -20.0f, c2Ratio = 2.5f, c2AtkMs = 20.0f, c2RelMs = 200.0f, c2GainDb = 0.0f, c2Mix = 1.0f;
-
-    float outputDb = 0.0f;
-};
-
-//==============================================================================
-class Engine
-{
-public:
-    void prepare (double sampleRate)
-    {
-        fs = sampleRate;
-        gate.prepare (fs);
-        comp1.prepare (fs);
-        comp2.prepare (fs);
-        deEss.prepare (fs);
-        glide = std::exp (-(double) kSubBlock / (0.030 * fs)); // ~30 ms parameter glide
-        first = true;
-        reset();
-    }
-
-    void reset()
-    {
-        for (auto& b : micEq) b.reset();
-        for (auto* b : { &hpf1, &hpf2, &body, &lmid, &mid, &pres, &air }) b->reset();
-        gate.reset(); comp1.reset(); comp2.reset(); deEss.reset();
-    }
-
-    void setParams (const Params& p) { target = p; }
-
-    // Meter readouts (dB of reduction), safe to read from the message thread.
-    std::atomic<float> gateGrDb { 0.0f }, comp1GrDb { 0.0f }, deEssGrDb { 0.0f }, comp2GrDb { 0.0f };
-
-    // In-place, mono.
-    void process (float* x, int numSamples)
-    {
-        double gMax = 0, c1Max = 0, dsMax = 0, c2Max = 0;
-
-        for (int start = 0; start < numSamples; start += kSubBlock)
-        {
-            const int n = std::min (kSubBlock, numSamples - start);
-            update();
-
-            const double inGain = dbToGain (cur.inputDb), outGain = dbToGain (cur.outputDb);
-            const double g1 = dbToGain (cur.c1GainDb), g2 = dbToGain (cur.c2GainDb);
-            const double m1 = cur.c1Mix, m2 = cur.c2Mix;
-
-            for (int i = start; i < start + n; ++i)
-            {
-                double s = x[i] * inGain;
-                for (auto& b : micEq) s = b.process (s);
-                s = hpf2.process (hpf1.process (s));
-                s = gate.process (s);
-
-                s = (s + (comp1.process (s) - s) * m1) * g1;
-
-                s = air.process (pres.process (mid.process (lmid.process (body.process (s)))));
-
-                s = deEss.process (s);
-
-                s = (s + (comp2.process (s) - s) * m2) * g2;
-
-                x[i] = (float) (s * outGain);
-            }
-
-            gMax  = std::max (gMax,  gate.reductionDb());
-            c1Max = std::max (c1Max, comp1.reductionDb());
-            dsMax = std::max (dsMax, deEss.reductionDb());
-            c2Max = std::max (c2Max, comp2.reductionDb());
-        }
-
-        gateGrDb.store ((float) gMax);
-        comp1GrDb.store ((float) c1Max);
-        deEssGrDb.store ((float) dsMax);
-        comp2GrDb.store ((float) c2Max);
-    }
-
-private:
-    // Float fields that glide linearly, and ones that glide in the log domain
-    // (frequencies, Q, times) so sweeps sound even.
-    using Field = float Params::*;
-    static constexpr std::array<Field, 19> linearFields {
-        &Params::inputDb, &Params::micAmount, &Params::gateRangeDb,
-        &Params::c1ThrDb, &Params::c1Ratio, &Params::c1GainDb, &Params::c1Mix,
-        &Params::bodyDb, &Params::lmidDb, &Params::midDb, &Params::presDb, &Params::airDb,
-        &Params::dsThrDb, &Params::dsRangeDb,
-        &Params::c2ThrDb, &Params::c2Ratio, &Params::c2GainDb, &Params::c2Mix, &Params::outputDb };
-    static constexpr std::array<Field, 14> logFields {
-        &Params::hpfHz, &Params::c1AtkMs, &Params::c1RelMs, &Params::bodyHz, &Params::lmidHz, &Params::lmidQ,
-        &Params::midHz, &Params::midQ, &Params::presHz, &Params::presQ, &Params::airHz, &Params::dsHz,
-        &Params::c2AtkMs, &Params::c2RelMs };
-
-    void update()
-    {
-        if (first) { cur = target; micCur = curveFor ((MicType) std::clamp (target.mic, 0, kNumMics - 1)); }
-        else
-        {
-            const double k = glide;
-            for (auto f : linearFields)
-                cur.*f = (float) (target.*f + (cur.*f - target.*f) * k);
-            for (auto f : logFields)
-            {
-                const double t = std::max (1.0e-3, (double) (target.*f)), c = std::max (1.0e-3, (double) (cur.*f));
-                cur.*f = (float) std::exp (std::log (t) + (std::log (c) - std::log (t)) * k);
-            }
-            // switches and settings that take effect immediately
-            cur.mic = target.mic; cur.hpfSlope = target.hpfSlope;
-            cur.gateOn = target.gateOn; cur.gateThrDb = target.gateThrDb;
-            cur.gateHoldMs = target.gateHoldMs; cur.gateRelMs = target.gateRelMs;
-            cur.dsWide = target.dsWide; cur.dsListen = target.dsListen;
-        }
-
-        // Mic curve glides toward the selected mic (scaled by amount) so switching is click-free
-        const auto& want = curveFor ((MicType) std::clamp (target.mic, 0, kNumMics - 1));
-        const double amt = std::clamp ((double) cur.micAmount, 0.0, 1.0);
-        for (size_t b = 0; b < 5; ++b)
-        {
-            auto& c = micCur[b];
-            const CurveBand t { want[b].hz, want[b].q, want[b].db * amt };
-            if (first) c = t;
-            else
-            {
-                c.hz = std::exp (std::log (t.hz) + (std::log (c.hz) - std::log (t.hz)) * glide);
-                c.q  = t.q  + (c.q  - t.q)  * glide;
-                c.db = t.db + (c.db - t.db) * glide;
-            }
-            if (b == 0)      micEq[b].setLowShelf  (fs, c.hz, c.db);
-            else if (b == 4) micEq[b].setHighShelf (fs, c.hz, c.db);
-            else             micEq[b].setPeak      (fs, c.hz, c.q, c.db);
-        }
-        first = false;
-
-        if (cur.hpfSlope == 0)
-        {
-            hpf1.setHighPass (fs, cur.hpfHz, 0.70710678);
-            hpf2.setIdentity();
-        }
-        else
-        {
-            hpf1.setHighPass (fs, cur.hpfHz, 0.54119610);
-            hpf2.setHighPass (fs, cur.hpfHz, 1.30656296);
-        }
-
-        gate.set (cur.gateOn, cur.gateThrDb, cur.gateRangeDb, cur.gateHoldMs, cur.gateRelMs);
-        comp1.set (cur.c1ThrDb, cur.c1Ratio, cur.c1AtkMs, cur.c1RelMs);
-        body.setLowShelf (fs, cur.bodyHz, cur.bodyDb);
-        lmid.setPeak (fs, cur.lmidHz, cur.lmidQ, cur.lmidDb);
-        mid.setPeak  (fs, cur.midHz,  cur.midQ,  cur.midDb);
-        pres.setPeak (fs, cur.presHz, cur.presQ, cur.presDb);
-        air.setHighShelf (fs, cur.airHz, cur.airDb);
-        deEss.set (cur.dsHz, cur.dsThrDb, cur.dsRangeDb, cur.dsWide, cur.dsListen);
-        comp2.set (cur.c2ThrDb, cur.c2Ratio, cur.c2AtkMs, cur.c2RelMs);
-    }
-
-    double fs = 48000.0, glide = 0.0;
-    bool first = true;
-    Params target, cur;
-
-    std::array<Biquad, 5> micEq;
-    std::array<CurveBand, 5> micCur {};
-    Biquad hpf1, hpf2, body, lmid, mid, pres, air;
-    Gate gate;
-    Compressor comp1 { false }, comp2 { true };
-    DeEsser deEss;
 };
 
 } // namespace vsdsp
