@@ -31,7 +31,7 @@ int main (int argc, char** argv)
                 inst->enableAllBuses();
                 inst->setRateAndBufferSizeDetails (sr, 512);
                 inst->prepareToPlay (sr, 512);
-                juce::AudioBuffer<float> buf (juce::jmax (2, inst->getTotalNumOutputChannels()), 512);
+                juce::AudioBuffer<float> buf (juce::jmax (2, inst->getTotalNumInputChannels(), inst->getTotalNumOutputChannels()), 512); // room for sidechain inputs too
                 juce::MidiBuffer midi;
                 bool finite = true;
                 for (int k = 0; k < 100; ++k)
